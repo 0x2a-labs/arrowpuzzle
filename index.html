@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Gentle Arrows</title>
+  <meta name="description" content="A calm arrow puzzle. No time limits, no lives, no scores.">
+  <meta name="theme-color" content="#dbe7e3">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icons/icon-192.png">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main id="home" class="screen">
+    <div id="garland"></div>
+    <div class="home-middle">
+      <div id="home-flower"></div>
+      <h1>Gentle Arrows</h1>
+      <p id="home-note"></p>
+    </div>
+    <div class="home-actions">
+      <button id="play" class="primary"></button>
+      <button id="to-garden" class="secondary">My garden</button>
+      <button id="install" class="secondary" hidden>Install on this phone</button>
+      <div class="home-links">
+        <button class="plain" data-open="help">How to play</button>
+        <button class="plain" data-open="settings">Settings</button>
+      </div>
+    </div>
+  </main>
+
+  <main id="garden" class="screen" hidden>
+    <header class="bar">
+      <button class="round" data-back aria-label="Back"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
+      <div class="bar-title"><h2>My garden</h2><p id="garden-note"></p></div>
+      <span class="round-space"></span>
+    </header>
+    <div id="tiles"></div>
+    <nav class="tools two">
+      <button id="earlier">Earlier</button>
+      <button id="later">Later</button>
+    </nav>
+  </main>
+
+  <main id="level" class="screen" hidden>
+    <header class="bar">
+      <button class="round" data-back aria-label="Back"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
+      <div class="bar-title"><h2 id="level-title"></h2><p id="level-note" role="status"></p></div>
+      <button class="round" data-open="settings" aria-label="Settings"><svg viewBox="0 0 24 24"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.6"/><circle cx="8" cy="17" r="2.6"/></svg></button>
+    </header>
+    <div id="stage">
+      <svg id="board" role="img" aria-label="Puzzle board"></svg>
+      <div id="done" hidden>
+        <div id="done-flower"></div>
+        <h2 id="done-title"></h2>
+        <p id="done-note"></p>
+        <dl id="done-stats">
+          <div><dt>Time</dt><dd id="done-time"></dd></div>
+          <div><dt>Mistakes</dt><dd id="done-mistakes"></dd></div>
+        </dl>
+      </div>
+    </div>
+    <nav class="tools three" id="play-tools">
+      <button id="hint"><svg viewBox="0 0 24 24"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.6 10.8c.6.5 1 1 1 1.7h5.2c0-.7.4-1.2 1-1.7A6 6 0 0 0 12 3z"/></svg>Hint</button>
+      <button id="lanes" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M3 12h2M8 12h2M13 12h2M17 7l5 5-5 5"/></svg>Paths</button>
+      <button id="restart"><svg viewBox="0 0 24 24"><path d="M4 5v5h5M4.6 10A8 8 0 1 1 4 13.5"/></svg>Start again</button>
+    </nav>
+    <nav class="tools one" id="done-tools" hidden>
+      <button id="next" class="primary">Next level</button>
+    </nav>
+  </main>
+
+  <dialog id="settings" aria-labelledby="settings-title">
+    <h2 id="settings-title">Settings</h2>
+    <label class="slider"><span>Music <output id="music-value"></output></span><input id="music" type="range" min="0" max="100" step="5"></label>
+    <label class="slider"><span>Sounds <output id="sounds-value"></output></span><input id="sounds" type="range" min="0" max="100" step="5"></label>
+    <fieldset>
+      <legend>Colours</legend>
+      <div class="choices">
+        <label><input type="radio" name="theme" value="auto"><span>Like phone</span></label>
+        <label><input type="radio" name="theme" value="day"><span>Day</span></label>
+        <label><input type="radio" name="theme" value="evening"><span>Evening</span></label>
+      </div>
+    </fieldset>
+    <details>
+      <summary>Advanced</summary>
+      <label class="switch">
+        <span><b>Easier tapping</b><small>If a tap lands on or near a blocked arrow, an arrow close by that can leave goes instead.</small></span>
+        <input id="assist" type="checkbox" role="switch">
+      </label>
+    </details>
+    <button class="primary" data-close>Done</button>
+  </dialog>
+
+  <dialog id="help" aria-labelledby="help-title">
+    <h2 id="help-title">How to play</h2>
+    <p>Every arrow wants to leave the board. Tap one and it slides out the way it points.</p>
+    <p>If another arrow is in the way, it slides back and nothing is lost. Clear the one in front first, then try again.</p>
+    <p><b>Hint</b> shows an arrow that can leave now. <b>Paths</b> shows where each arrow is heading. Use both as often as you like.</p>
+    <p>Take all the time you want. You can stop halfway and your board will be waiting for you.</p>
+    <button class="primary" data-close>Got it</button>
+  </dialog>
+
+  <dialog id="confirm-restart" aria-labelledby="confirm-title">
+    <h2 id="confirm-title">Put all the arrows back?</h2>
+    <button id="confirm-yes" class="primary">Yes, start again</button>
+    <button class="secondary" data-close>Keep playing</button>
+  </dialog>
+
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>
