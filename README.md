@@ -5,6 +5,10 @@ Tap an arrow and it slides out the way it points. Clear them all.
 
 - No time limits, lives, stars, scores, leaderboard, ads or accounts
 - Playing time and mistakes appear only after a board is finished, with a kind word either way
+- Four difficulties (Settings): Easy keeps the original boards, the others are bigger and tighter
+- Above Easy: mango leaves that turn arrows, a gold key that opens locked arrows, and pairs tied with jasmine
+- Two fingers zoom in on big boards
+- English and Telugu (Settings → Language / భాష)
 - Hints and path lines are free and unlimited
 - Optional easier tapping (Settings → Advanced) for small, crowded boards
 - Each finished level grows a South Indian flower: jasmine, marigold, lotus and more
@@ -15,7 +19,10 @@ Tap an arrow and it slides out the way it points. Clear them all.
 ## Put it online
 
 In the repository on GitHub: **Settings → Pages → Deploy from a branch → `main`, `/ (root)` → Save**.
-After a minute or two the game is at <https://0x2a-labs.github.io/arrowpuzzle/>.
+After a minute or two the game is at <https://arrowpuzzle.0x2a.cfd/>, the address in `CNAME`.
+
+Keep that address. An installed app only gets updates from the address it was
+installed from, and progress is stored per address too.
 
 ## Install on an Android phone
 
@@ -24,9 +31,20 @@ After a minute or two the game is at <https://0x2a-labs.github.io/arrowpuzzle/>.
    open Chrome's ⋮ menu and choose **Add to Home screen**, then **Install**.
 3. Open **Gentle Arrows** from the home screen.
 
+## Get a new version
+
+The app updates itself, from version 2 on: it fetches the new version when it is
+opened and switches over on the first screen or while it is out of sight.
+**Settings → Check for updates** does it at once and shows the version number.
+
+Version 1 cannot switch by itself. Open the app with internet on, wait about ten
+seconds, swipe it away from the recent apps list, and open it again.
+
 Progress is kept on the phone itself. Clearing Chrome's site data erases it.
 
 ## Changing the game
+
+Everything the game says is in `js/words.js`, one list per language.
 
 There is nothing to build; the files are served as they are.
 
@@ -38,8 +56,10 @@ python3 -m http.server 8000
 npm test
 ```
 
-The test plays the first 1000 levels to the end.
+The test plays 1000 levels on every difficulty to the end, checks that existing
+boards have not changed, and checks the list of files that phones download.
 
-After changing any file, raise `VERSION` in `sw.js`, or phones will keep their
-saved copy. An update shows up the second time the app is opened. If a change to
-`js/levels.js` alters existing boards, raise `GENERATOR_VERSION` there too.
+After changing any file, raise `VERSION` in both `sw.js` and `js/main.js`, or
+phones will keep their saved copy. If a change to
+`js/levels.js` alters existing boards, raise `GENERATOR_VERSION` there too,
+and put the new fingerprints in the test.

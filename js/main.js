@@ -1,7 +1,12 @@
-import { createLevel, firstBlocker, DIRS, GENERATOR_VERSION } from './levels.js';
+import { badgeCell, createLevel, together, whatBlocks, DIRS, GENERATOR_VERSION } from './levels.js';
 import { Soundscape } from './audio.js';
-import { cheer, playingTime } from './messages.js';
+import { cheerText, nextCheer, playingTime } from './messages.js';
+import { LANGUAGES, setLanguage, words } from './words.js';
+import { card, EXTRAS, keySvg, leafSvg, lockSvg, tieSvg } from './extras.js';
 import { flowerName, flowerSvg, garlandSvg } from './flowers.js';
+
+// Shown in Settings. Keep it the same as VERSION in sw.js.
+const VERSION = '2';
 
 const $ = (id) => document.getElementById(id);
 const CELL = 10;
@@ -15,11 +20,14 @@ const SAVE_KEY = 'gentle-arrows';
 const save = {
   current: 1,
   finished: [],
-  board: null, // { level, version, removed, elapsed, mistakes } for a half-finished board
+  board: null, // { level, difficulty, version, removed, elapsed, mistakes } for a half-finished board
+  difficulty: 1, // place in DIFFICULTIES
+  met: [], // which new pieces have been explained
   cheers: {}, // how many finish messages have been shown
   music: 0.6,
   sounds: 0.7,
   theme: 'auto',
+  language: 'en',
   lanes: false,
   assist: false, // easier tapping
 };
@@ -38,6 +46,10 @@ function store() {
     // Storage full or blocked: the game still works, it just will not remember.
   }
 }
+
+// Set when a new version of the game has arrived. See the end of this file.
+let updateReady = false;
+let updateNow = false;
 
 // --- Sound ---------------------------------------------------------------------
 
@@ -61,9 +73,11 @@ document.addEventListener('visibilitychange', () => {
   if (document.hidden) {
     sound?.ctx.suspend();
     putAway();
+    if (updateReady) location.reload();
   } else {
     sound?.ctx.resume().catch(() => {});
     if (screenName() === 'level') startClock();
+    lookForUpdate();
   }
   keepScreenOn();
 });
@@ -102,6 +116,7 @@ function showScreen() {
   putAway();
   const name = ['garden', 'level'].includes(screenName()) ? screenName() : 'home';
   for (const el of document.querySelectorAll('.screen')) el.hidden = el.id !== name;
+  if (name === 'home' && updateReady) return location.reload();
   if (name === 'home') renderHome();
   if (name === 'garden') renderGarden();
   if (name === 'level') openLevel();
@@ -120,10 +135,8 @@ function goBack() {
 function renderHome() {
   const count = finished.size;
   $('home-flower').innerHTML = flowerSvg(count ? Math.max(...finished) : 1);
-  $('home-note').textContent = count
-    ? `${count} ${count === 1 ? 'flower' : 'flowers'} grown so far`
-    : 'No time limits. No lives. Just arrows.';
-  $('play').textContent = count || save.board ? `Continue level ${save.current}` : 'Play';
+  $('home-note').textContent = count ? words.grown(count) : words.welcome;
+  $('play').textContent = count || save.board ? words.carryOn(save.current) : words.play;
 }
 
 let page = 0;
@@ -131,7 +144,7 @@ let page = 0;
 function renderGarden(keepPage = false) {
   if (!keepPage) page = Math.floor((save.current - 1) / TILES);
   const first = page * TILES + 1;
-  $('garden-note').textContent = `Levels ${first} to ${first + TILES - 1}`;
+  $('garden-note').textContent = words.levels(first, first + TILES - 1);
   $('earlier').disabled = page === 0;
   $('tiles').replaceChildren(
     ...Array.from({ length: TILES }, (_, i) => {
@@ -140,7 +153,7 @@ function renderGarden(keepPage = false) {
       const grown = finished.has(n);
       tile.className = `tile${grown ? ' grown' : ''}${n === save.current ? ' current' : ''}`;
       tile.innerHTML = (grown ? flowerSvg(n) : '') + `<span>${n}</span>`;
-      tile.setAttribute('aria-label', `Level ${n}${grown ? `, ${flowerName(n)}` : ''}`);
+      tile.setAttribute('aria-label', words.level(n) + (grown ? `, ${words.flowers[flowerName(n)]}` : ''));
       tile.onclick = () => {
         sound?.tap();
         save.current = n;
@@ -166,9 +179,10 @@ let cheerTimer = 0;
 let elapsed = 0;
 let clockStart = null;
 let mistakes = 0;
+let result = null; // { cheer, isNew } once the board is finished
 
 function startClock() {
-  if (present.size) clockStart ??= performance.now();
+  if (present.size && !$('news').open) clockStart ??= performance.now();
 }
 
 function stopClock() {
@@ -183,6 +197,7 @@ function saveBoard() {
   const running = clockStart === null ? 0 : performance.now() - clockStart;
   save.board = {
     level: level.number,
+    difficulty: level.difficulty,
     version: GENERATOR_VERSION,
     removed,
     elapsed: Math.round(elapsed + running),
@@ -214,11 +229,13 @@ function bodyPath(points) {
   let d = `M${points[0].x} ${points[0].y}`;
   for (let i = 1; i < points.length - 1; i++) {
     const [p, q, r] = [points[i - 1], points[i], points[i + 1]];
-    const round = 0.4;
-    const ax = q.x + (p.x - q.x) * round;
-    const ay = q.y + (p.y - q.y) * round;
-    const bx = q.x + (r.x - q.x) * round;
-    const by = q.y + (r.y - q.y) * round;
+    // The same small corner however long the stretches on either side are.
+    const before = (0.4 * CELL) / Math.max(CELL, Math.hypot(p.x - q.x, p.y - q.y));
+    const after = (0.4 * CELL) / Math.max(CELL, Math.hypot(r.x - q.x, r.y - q.y));
+    const ax = q.x + (p.x - q.x) * before;
+    const ay = q.y + (p.y - q.y) * before;
+    const bx = q.x + (r.x - q.x) * after;
+    const by = q.y + (r.y - q.y) * after;
     d += `L${ax} ${ay}Q${q.x} ${q.y} ${bx} ${by}`;
   }
   const end = points.at(-1);
@@ -227,21 +244,41 @@ function bodyPath(points) {
 
 function openLevel() {
   const n = save.current;
-  level = createLevel(n);
+  // A half-finished board stays the way it was, whatever the setting says now.
+  // Boards saved before there was a setting are all Easy.
+  const board = save.board?.level === n && save.board.version === GENERATOR_VERSION ? save.board : null;
+  level = createLevel(n, board ? (board.difficulty ?? 0) : save.difficulty);
   sound?.setLevel(n);
   present = new Set(level.arrows.map((a) => a.id));
   elapsed = 0;
   mistakes = 0;
   clockStart = null;
-  const board = save.board;
-  if (board?.level === n && board.version === GENERATOR_VERSION) {
+  if (board) {
     for (const id of board.removed) present.delete(id);
     elapsed = board.elapsed ?? 0;
     mistakes = board.mistakes ?? 0;
   }
   if (!present.size) present = new Set(level.arrows.map((a) => a.id));
+  result = null;
   drawBoard();
+  introduce();
   if (!document.hidden) startClock();
+}
+
+// The first time a new kind of piece appears, say what it does.
+function introduce() {
+  const here = {
+    leaves: Object.keys(level.leaves).length > 0,
+    key: level.arrows.some((a) => a.key),
+    pairs: level.arrows.some((a) => a.partner !== undefined),
+    zoom: level.cols >= 13,
+  };
+  const fresh = Object.keys(EXTRAS).filter((name) => here[name] && !save.met.includes(name));
+  if (!fresh.length) return;
+  save.met = [...save.met, ...fresh];
+  store();
+  $('news-cards').innerHTML = fresh.map((name) => card(name, words.pieces[name])).join('');
+  $('news').showModal();
 }
 
 function drawBoard() {
@@ -256,10 +293,11 @@ function drawBoard() {
   const width = level.cols * CELL;
   const height = level.rows * CELL;
   const spare = Math.max(2, (66 - width) / 2);
-  svg.setAttribute('viewBox', `${-spare} -2 ${width + spare * 2} ${height + 4}`);
+  whole = { x: -spare, y: -2, w: width + spare * 2, h: height + 4 };
+  showWhole();
   svg.classList.toggle('show-lanes', save.lanes);
   $('lanes').setAttribute('aria-pressed', save.lanes);
-  $('level-title').textContent = `Level ${level.number}`;
+  $('level-title').textContent = words.level(level.number);
 
   const dots = make('g', {}, svg);
   const covered = new Set(level.arrows.filter((a) => present.has(a.id)).flatMap((a) => a.cells));
@@ -269,61 +307,164 @@ function drawBoard() {
     make('circle', { class: name, 'data-cell': c, cx: centre(c).x, cy: centre(c).y, r: 0.7 }, dots);
   });
 
+  for (const [c, lies] of Object.entries(level.leaves)) {
+    const { x, y } = centre(Number(c));
+    make('g', { transform: `translate(${x} ${y})` }, svg).innerHTML = leafSvg(lies);
+  }
+
   views = new Map();
   for (const arrow of level.arrows) if (present.has(arrow.id)) drawArrow(arrow, svg);
+  for (const arrow of level.arrows) {
+    if (present.has(arrow.id) && arrow.partner > arrow.id) drawThread(arrow, level.arrows[arrow.partner], svg);
+  }
   restNote();
 }
 
 function drawArrow(arrow, svg) {
-  const { dx, dy } = DIRS[arrow.dir];
   const points = arrow.cells.map(centre);
   const head = points.at(-1);
-  const group = make('g', { class: `arrow c${arrow.colour}` }, svg);
+  const lane = arrow.lane.map(centre);
+  // Leaves turn the arrow, so the way out of the board can differ from arrow.dir.
+  const last = lane.at(-1) ?? head;
+  const before = lane.at(-2) ?? (lane.length ? head : points.at(-2));
+  const out = { x: (last.x - before.x) / CELL, y: (last.y - before.y) / CELL };
+  const turns = lane.filter((_, i) => level.leaves[arrow.lane[i]]);
+
+  const locked = arrow.lock !== undefined && present.has(arrow.lock);
+  const group = make('g', { class: `arrow c${arrow.colour}${locked ? ' locked' : ''}` }, svg);
   const d = bodyPath(points);
   make('path', { class: 'halo', d }, group);
-  if (arrow.lane.length) {
-    const end = centre(arrow.lane.at(-1));
-    make('path', { class: 'lane', d: `M${head.x + dx * 7} ${head.y + dy * 7}L${end.x + dx * 5} ${end.y + dy * 5}` }, group);
+  if (lane.length) {
+    const { dx, dy } = DIRS[arrow.dir];
+    const from = { x: head.x + dx * 7, y: head.y + dy * 7 };
+    make('path', { class: 'lane', d: bodyPath([from, ...turns, { x: last.x + out.x * 5, y: last.y + out.y * 5 }]) }, group);
   }
   const body = make('path', { class: 'body', d }, group);
   const length = body.getTotalLength();
-  // The line carries on straight out of the board. Only the arrow's own length
-  // is drawn, and moving it slides the whole body around its own corners.
-  const run = length + (level.cols + level.rows) * CELL;
-  body.setAttribute('d', `${d}L${head.x + dx * run} ${head.y + dy * run}`);
-  body.style.strokeDasharray = `${length} ${length + run * 2}`;
-  const turn = make('g', { transform: `translate(${head.x} ${head.y}) rotate(${arrow.dir * 90 - 90})` }, group);
-  const tip = make('path', { class: 'tip', d: 'M4 0L-1 -2.6L-1 2.6Z' }, turn);
-  views.set(arrow.id, { group, body, tip, length, points });
+  // The line carries on along the lane and out of the board. Only the arrow's own
+  // length is drawn, and moving it slides the whole body around the corners.
+  const beyond = length + 10 * CELL;
+  body.setAttribute('d', bodyPath([...points, ...turns, { x: last.x + out.x * beyond, y: last.y + out.y * beyond }]));
+  body.style.strokeDasharray = `${length} ${body.getTotalLength() * 2}`;
+
+  const tip = make('path', { class: 'tip', d: 'M4 0L-1 -2.6L-1 2.6Z' }, group);
+  tip.setAttribute('transform', `translate(${head.x} ${head.y}) rotate(${arrow.dir * 90 - 90})`);
+  const view = { group, body, tip, length, points, riders: [{ el: tip, along: length, turns: true }] };
+
+  const badge = arrow.key ? keySvg : locked ? lockSvg : arrow.partner !== undefined ? tieSvg : null;
+  if (badge) {
+    const spot = centre(badgeCell(arrow));
+    const el = make('g', { transform: `translate(${spot.x} ${spot.y})` }, group);
+    el.innerHTML = badge;
+    // How far along the body it sits, so that it can ride along.
+    let along = 0;
+    let closest = Infinity;
+    for (let s = 0; s <= length; s++) {
+      const p = body.getPointAtLength(s);
+      const distance = Math.hypot(p.x - spot.x, p.y - spot.y);
+      if (distance < closest) [closest, along] = [distance, s];
+    }
+    view.badge = el;
+    view.spot = spot;
+    view.riders.push({ el, along });
+  }
+  views.set(arrow.id, view);
+}
+
+// The jasmine thread between two arrows that leave together.
+function drawThread(a, b, svg) {
+  const [p, q] = [views.get(a.id), views.get(b.id)];
+  const mid = { x: (p.spot.x + q.spot.x) / 2 + (q.spot.y - p.spot.y) * 0.12, y: (p.spot.y + q.spot.y) / 2 + (p.spot.x - q.spot.x) * 0.12 };
+  const thread = make('path', { class: 'thread', d: `M${p.spot.x} ${p.spot.y}Q${mid.x} ${mid.y} ${q.spot.x} ${q.spot.y}` });
+  // Above the other arrows, below the two flowers it joins.
+  svg.append(thread, p.group, q.group);
+  p.thread = q.thread = thread;
+}
+
+// Where something `along` the arrow's path sits, as a CSS transform.
+function placeOn(body, along, turns, last) {
+  const p = body.getPointAtLength(along);
+  if (!turns) return { css: `translate(${p.x}px, ${p.y}px)` };
+  const a = body.getPointAtLength(along - 0.6);
+  const b = body.getPointAtLength(along + 0.6);
+  let angle = (Math.atan2(b.y - a.y, b.x - a.x) * 180) / Math.PI;
+  // Take the short way round between one frame and the next.
+  if (last !== undefined) angle = last + ((((angle - last + 180) % 360) + 360) % 360) - 180;
+  return { css: `translate(${p.x}px, ${p.y}px) rotate(${angle}deg)`, angle };
 }
 
 function slide(view, frames, options) {
   view.body.animate(frames.map((f) => ({ strokeDashoffset: `${-f.at}px`, offset: f.offset })), options);
-  return view.tip.animate(frames.map((f) => ({ transform: `translateX(${f.at}px)`, offset: f.offset })), options);
+  for (const rider of view.riders) {
+    const steps = [];
+    let angle;
+    const add = (at, offset) => {
+      const place = placeOn(view.body, rider.along + at, rider.turns, angle);
+      angle = place.angle;
+      steps.push({ transform: place.css, offset });
+    };
+    add(frames[0].at, 0);
+    for (let i = 1; i < frames.length; i++) {
+      const [from, to] = [frames[i - 1], frames[i]];
+      const [start, end] = [from.offset ?? 0, to.offset ?? 1];
+      const count = Math.max(1, Math.ceil(Math.abs(to.at - from.at) / 3));
+      for (let k = 1; k <= count; k++) {
+        add(from.at + ((to.at - from.at) * k) / count, start + ((end - start) * k) / count);
+      }
+    }
+    rider.el.animate(steps, options);
+  }
 }
 
 function tapArrow(arrow) {
-  const view = views.get(arrow.id);
-  const blocker = firstBlocker(level, arrow, present);
-  if (blocker) {
+  const blocked = whatBlocks(level, arrow, present);
+  if (blocked) {
     mistakes++;
     saveBoard();
     sound?.blocked();
-    const reach = Math.max(2.2, blocker.distance * CELL - 6.5);
+    const reach = Math.max(2.2, blocked.distance * CELL - 6.5);
     const duration = calm.matches ? 200 : 260 + reach * 7;
-    slide(view, [{ at: 0 }, { at: reach, offset: 0.45 }, { at: 0 }], { duration, easing: 'ease-in-out' });
-    views.get(blocker.arrow.id).group.animate(
+    slide(views.get(blocked.mover.id), [{ at: 0 }, { at: reach, offset: 0.45 }, { at: 0 }], { duration, easing: 'ease-in-out' });
+    views.get(blocked.arrow.id).group.animate(
       [{ opacity: 1 }, { opacity: 0.35 }, { opacity: 1 }],
       { duration: 500, delay: duration * 0.4 },
     );
-    say('Another arrow is in the way');
+    if (blocked.locked) say(blocked.mover === arrow ? words.locked : words.partnerLocked);
+    else say(blocked.mover === arrow ? words.inTheWay : words.partnerInTheWay);
     return;
   }
 
+  let longest = 0;
+  const leaving = together(level, arrow);
+  for (const one of leaving) longest = Math.max(longest, sendAway(one));
+  sound?.arrowAway(level.arrows.length - present.size - 1);
+
+  if (!present.size) {
+    finishLevel(longest);
+    return;
+  }
+  saveBoard();
+  restNote();
+  const opened = level.arrows.filter((a) => present.has(a.id) && leaving.some((one) => one.id === a.lock));
+  if (opened.length) {
+    for (const one of opened) {
+      const view = views.get(one.id);
+      view.group.classList.remove('locked');
+      view.badge.remove();
+      view.riders = view.riders.filter((rider) => rider.el !== view.badge);
+    }
+    sound?.hint();
+    say(words.locksOpen);
+  }
+}
+
+// Slides one arrow off the board and says how long that takes.
+function sendAway(arrow) {
+  const view = views.get(arrow.id);
   present.delete(arrow.id);
   views.delete(arrow.id);
-  sound?.arrowAway(level.arrows.length - present.size - 1);
   for (const c of arrow.cells) $('board').querySelector(`[data-cell="${c}"]`).classList.remove('under');
+  view.thread?.remove();
   view.group.classList.add('leaving');
   view.group.classList.remove('hinted');
   const travel = view.length + (arrow.lane.length + 5) * CELL;
@@ -332,20 +473,13 @@ function tapArrow(arrow) {
   view.group
     .animate([{ opacity: 1 }, { opacity: 1, offset: 0.7 }, { opacity: 0 }], { duration, fill: 'forwards' })
     .finished.then(() => view.group.remove(), () => {});
-
-  if (present.size) {
-    saveBoard();
-    restNote();
-  } else {
-    finishLevel(duration);
-  }
+  return duration;
 }
 
 function finishLevel(delay) {
   stopClock();
   const n = level.number;
-  const message = cheer(mistakes, save.cheers);
-  const isNew = !finished.has(n);
+  result = { cheer: nextCheer(mistakes, save.cheers), isNew: !finished.has(n) };
   finished.add(n);
   save.board = null;
   // Remember the next level now, in case the app is closed on this screen.
@@ -357,12 +491,7 @@ function finishLevel(delay) {
   cheerTimer = setTimeout(() => {
     $('board').style.visibility = 'hidden';
     $('done-flower').innerHTML = flowerSvg(n);
-    $('done-title').textContent = message;
-    $('done-time').textContent = playingTime(elapsed);
-    $('done-mistakes').textContent = mistakes || 'None';
-    $('done-note').textContent = isNew
-      ? `A new ${flowerName(n)} for your garden`
-      : `This ${flowerName(n)} is already in your garden`;
+    describeResult();
     $('done').hidden = false;
     $('play-tools').hidden = true;
     $('done-tools').hidden = false;
@@ -370,12 +499,20 @@ function finishLevel(delay) {
   }, delay * 0.8);
 }
 
+function describeResult() {
+  const flower = words.flowers[flowerName(level.number)];
+  $('done-title').textContent = cheerText(result.cheer);
+  $('done-time').textContent = playingTime(elapsed);
+  $('done-mistakes').textContent = mistakes || words.noMistakes;
+  $('done-note').textContent = result.isNew ? words.newFlower(flower) : words.sameFlower(flower);
+}
+
 function restNote() {
   clearTimeout(noteTimer);
   const left = present.size;
-  let text = left === 1 ? '1 arrow left' : `${left} arrows left`;
-  if (!left) text = 'All clear';
-  else if (level.number === 1 && left === level.arrows.length) text = 'Tap an arrow to set it free';
+  let text = words.left(left);
+  if (!left) text = words.allClear;
+  else if (level.number === 1 && left === level.arrows.length) text = words.firstTap;
   $('level-note').textContent = text;
 }
 
@@ -409,13 +546,90 @@ function closestArrow(at, reach, allowed) {
   return nearest;
 }
 
+// --- A closer look: two fingers zoom the board, one finger then moves it --------
+
+const CLOSEST = 3;
+let whole = null; // the part of the drawing that shows the full board
+let view = null; // the part being shown now
+const fingers = new Map();
+let gesture = false; // the touch was a zoom or a move, not a tap
+
+function showWhole() {
+  view = { ...whole };
+  $('board').setAttribute('viewBox', `${view.x} ${view.y} ${view.w} ${view.h}`);
+  $('whole').hidden = true;
+}
+
+const middleOf = (list) => ({
+  x: list.reduce((sum, p) => sum + p.x, 0) / list.length,
+  y: list.reduce((sum, p) => sum + p.y, 0) / list.length,
+});
+
+// Keep the spot that was under `from` under `to`, `closer` times as large.
+function moveView(from, to, closer) {
+  const box = $('board').getBoundingClientRect();
+  const fit = () => Math.max(view.w / box.width, view.h / box.height); // drawing units per pixel
+  const boxMiddle = { x: box.left + box.width / 2, y: box.top + box.height / 2 };
+  const held = {
+    x: view.x + view.w / 2 + (from.x - boxMiddle.x) * fit(),
+    y: view.y + view.h / 2 + (from.y - boxMiddle.y) * fit(),
+  };
+  view.w = Math.max(whole.w / CLOSEST, Math.min(whole.w, view.w / closer));
+  view.h = (view.w * whole.h) / whole.w;
+  if (view.w > whole.w * 0.98) return showWhole();
+  const unit = fit();
+  const within = (middle, start, size, shown) =>
+    shown >= size ? start + size / 2 : Math.max(start + shown / 2, Math.min(start + size - shown / 2, middle));
+  // Room at the bottom, so the button there never hides the last row.
+  const room = 64 * unit;
+  const x = within(held.x - (to.x - boxMiddle.x) * unit, whole.x, whole.w, box.width * unit);
+  const y = within(held.y - (to.y - boxMiddle.y) * unit, whole.y, whole.h + room, box.height * unit);
+  view.x = x - view.w / 2;
+  view.y = y - view.h / 2;
+  $('board').setAttribute('viewBox', `${view.x} ${view.y} ${view.w} ${view.h}`);
+  $('whole').hidden = false;
+}
+
+$('stage').addEventListener('pointerdown', (event) => {
+  if (event.isPrimary) {
+    fingers.clear();
+    gesture = false;
+  }
+  fingers.set(event.pointerId, { x: event.clientX, y: event.clientY, startX: event.clientX, startY: event.clientY });
+});
+window.addEventListener('pointermove', (event) => {
+  const finger = fingers.get(event.pointerId);
+  if (!finger || !present.size || fingers.size > 2) return;
+  const zoomed = view.w < whole.w;
+  const far = Math.hypot(event.clientX - finger.startX, event.clientY - finger.startY) > 12;
+  if (fingers.size === 2 || (zoomed && far)) gesture = true;
+  if (!gesture) return;
+  const spread = () => {
+    const [a, b] = [...fingers.values()];
+    return b ? Math.max(20, Math.hypot(a.x - b.x, a.y - b.y)) : 1;
+  };
+  const [from, wide] = [middleOf([...fingers.values()]), spread()];
+  finger.x = event.clientX;
+  finger.y = event.clientY;
+  moveView(from, middleOf([...fingers.values()]), spread() / wide);
+});
+for (const name of ['pointerup', 'pointercancel']) {
+  window.addEventListener(name, (event) => fingers.delete(event.pointerId));
+}
+$('stage').addEventListener('wheel', (event) => {
+  if (!present.size) return;
+  const at = { x: event.clientX, y: event.clientY };
+  moveView(at, at, Math.exp(-event.deltaY / 300));
+}, { passive: true });
+$('whole').onclick = showWhole;
+
 // Taps go to the closest arrow, so there is no need to hit the line exactly.
 // With easier tapping on, a nearby arrow that can leave wins over a blocked one.
 $('board').addEventListener('click', (event) => {
-  if (!level || !present.size) return;
+  if (!level || !present.size || gesture) return;
   keepScreenOn();
   const at = new DOMPoint(event.clientX, event.clientY).matrixTransform($('board').getScreenCTM().inverse());
-  const canLeave = (arrow) => !firstBlocker(level, arrow, present);
+  const canLeave = (arrow) => !whatBlocks(level, arrow, present);
   const arrow =
     (save.assist && closestArrow(at, ASSISTED_REACH, canLeave)) || closestArrow(at, REACH, () => true);
   if (arrow) tapArrow(arrow);
@@ -448,19 +662,19 @@ $('hint').onclick = () => {
     // Suggest the free arrow that opens the way for the most others.
     let most = -1;
     for (const arrow of level.arrows) {
-      if (!present.has(arrow.id) || firstBlocker(level, arrow, present)) continue;
+      if (!present.has(arrow.id) || whatBlocks(level, arrow, present)) continue;
       const helps = level.arrows.filter(
-        (a) => present.has(a.id) && a !== arrow && firstBlocker(level, a, present)?.arrow === arrow,
+        (a) => present.has(a.id) && a !== arrow && whatBlocks(level, a, present)?.arrow === arrow,
       ).length;
       if (helps > most) {
         most = helps;
         hinted = arrow;
       }
     }
-    views.get(hinted.id).group.classList.add('hinted');
+    for (const one of together(level, hinted)) views.get(one.id).group.classList.add('hinted');
   }
   sound?.hint();
-  say('The glowing arrow can leave');
+  say(hinted.partner === undefined ? words.hintOne : words.hintPair);
 };
 
 $('lanes').onclick = () => {
@@ -474,12 +688,7 @@ $('lanes').onclick = () => {
 function restart() {
   save.board = null;
   store();
-  present = new Set(level.arrows.map((a) => a.id));
-  elapsed = 0;
-  mistakes = 0;
-  clockStart = null;
-  drawBoard();
-  startClock();
+  openLevel();
 }
 $('restart').onclick = () => {
   if (!present.size) return;
@@ -499,8 +708,15 @@ $('next').onclick = () => {
 };
 
 for (const el of document.querySelectorAll('[data-open]')) {
-  el.onclick = () => $(el.dataset.open).showModal();
+  el.onclick = () => {
+    if (el.dataset.open === 'settings') {
+      showDifficulty();
+      $('update-note').textContent = words.version(VERSION);
+    }
+    $(el.dataset.open).showModal();
+  };
 }
+$('news').addEventListener('close', startClock);
 for (const dialog of document.querySelectorAll('dialog')) {
   dialog.querySelector('[data-close]').onclick = () => dialog.close();
   dialog.addEventListener('click', (event) => {
@@ -514,7 +730,7 @@ for (const dialog of document.querySelectorAll('dialog')) {
 
 // --- Settings ----------------------------------------------------------------------
 
-const percent = (v) => (v ? `${Math.round(v * 100)}%` : 'Off');
+const percent = (v) => (v ? `${Math.round(v * 100)}%` : words.off);
 
 function showVolumes() {
   $('music').value = save.music * 100;
@@ -538,11 +754,54 @@ $('sounds').oninput = (event) => {
 };
 $('sounds').onchange = () => sound?.arrowAway(3);
 
+function showDifficulty() {
+  $('difficulty').value = save.difficulty;
+  $('difficulty').setAttribute('aria-valuetext', words.difficulties[save.difficulty]);
+  $('difficulty-value').textContent = words.difficulties[save.difficulty];
+  const waiting = screenName() === 'level' && present.size && !untouched() && level.difficulty !== save.difficulty;
+  $('difficulty-about').textContent = words.difficultyAbout[save.difficulty] + (waiting ? ` ${words.fromNextBoard}` : '');
+}
+$('difficulty').oninput = () => {
+  save.difficulty = Number($('difficulty').value);
+  store();
+  showDifficulty();
+};
+// A board nobody has touched yet can change straight away.
+const untouched = () => present.size === level?.arrows.length && !mistakes;
+$('settings').addEventListener('close', () => {
+  if (screenName() === 'level' && untouched() && level.difficulty !== save.difficulty) openLevel();
+});
+
 $('assist').checked = save.assist;
 $('assist').onchange = () => {
   save.assist = $('assist').checked;
   store();
 };
+
+function applyLanguage() {
+  setLanguage(save.language);
+  document.documentElement.lang = LANGUAGES[save.language] ? save.language : 'en';
+  for (const el of document.querySelectorAll('[data-t]')) el.innerHTML = words[el.dataset.t];
+  for (const el of document.querySelectorAll('[data-t-label]')) el.setAttribute('aria-label', words[el.dataset.tLabel]);
+  $('help-extras').innerHTML = Object.keys(EXTRAS).map((name) => card(name, words.pieces[name])).join('');
+  $('update-note').textContent = words.version(VERSION);
+  showVolumes();
+  showDifficulty();
+}
+for (const radio of document.querySelectorAll('[name="language"]')) {
+  radio.checked = radio.value === save.language;
+  radio.onchange = () => {
+    save.language = radio.value;
+    store();
+    applyLanguage();
+    // Whatever is behind the panel, without disturbing the board.
+    if (screenName() === 'level') {
+      $('level-title').textContent = words.level(level.number);
+      restNote();
+      if (result) describeResult();
+    } else renderHome();
+  };
+}
 
 function applyTheme() {
   const evening = save.theme === 'evening' || (save.theme === 'auto' && darkPhone.matches);
@@ -577,9 +836,49 @@ window.addEventListener('appinstalled', () => {
   navigator.storage?.persist?.();
 });
 if (matchMedia('(display-mode: standalone)').matches) navigator.storage?.persist?.();
-navigator.serviceWorker?.register('sw.js');
+
+// A new version installs itself in the background. The page then has to load
+// again to use it, which happens where it cannot interrupt: on the first screen
+// or while the app is out of sight. Progress is already saved by then.
+const workers = navigator.serviceWorker;
+const registered = workers?.register('sw.js').catch(() => null);
+let lastLook = Date.now();
+if (workers?.controller) {
+  workers.addEventListener('controllerchange', () => {
+    updateReady = true;
+    if (updateNow || document.hidden || screenName() === 'home') {
+      putAway();
+      location.reload();
+    }
+  });
+}
+
+async function lookForUpdate() {
+  if (Date.now() - lastLook < 60 * 60 * 1000) return;
+  lastLook = Date.now();
+  (await registered)?.update().catch(() => {});
+}
+
+$('update').onclick = async () => {
+  const note = (text) => ($('update-note').textContent = text);
+  if (updateReady) return location.reload();
+  note(words.looking);
+  try {
+    const registration = await registered;
+    await registration.update();
+    const coming = registration.installing ?? registration.waiting;
+    if (!coming && !updateReady) return note(words.newest(VERSION));
+    updateNow = true;
+    note(words.updating);
+    coming?.addEventListener('statechange', () => {
+      if (coming.state === 'redundant') note(words.updateFailed);
+    });
+  } catch {
+    note(words.updateOffline);
+  }
+};
 
 $('garland').innerHTML = garlandSvg();
 applyTheme();
-showVolumes();
+applyLanguage();
 showScreen();

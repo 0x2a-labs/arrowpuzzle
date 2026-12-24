@@ -1,6 +1,7 @@
 // Keeps a copy of the whole game on the phone so it opens without internet.
 // Change VERSION whenever any file changes, otherwise phones keep the old copy.
-const VERSION = '1';
+// js/main.js has the same number, to show in Settings.
+const VERSION = '2';
 const PREFIX = 'gentle-arrows-';
 const CACHE = PREFIX + VERSION;
 const FILES = [
@@ -9,8 +10,10 @@ const FILES = [
   'js/main.js',
   'js/levels.js',
   'js/audio.js',
+  'js/extras.js',
   'js/flowers.js',
   'js/messages.js',
+  'js/words.js',
   'manifest.webmanifest',
   'icons/icon.svg',
   'icons/icon-192.png',
