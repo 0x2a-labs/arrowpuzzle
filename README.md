@@ -13,7 +13,7 @@ Tap an arrow and it slides out the way it points. Clear them all.
 - Optional easier tapping (Settings → Advanced) for small, crowded boards
 - Each finished level grows a South Indian flower: jasmine, marigold, lotus and more
 - Endless levels, and every board can always be finished: no move can get you stuck
-- Soft music and sounds, played live by the phone, each with its own volume
+- Soft music and sounds, made by the phone itself, each with its own volume
 - Works without internet, and remembers half-finished boards
 
 ## Put it online

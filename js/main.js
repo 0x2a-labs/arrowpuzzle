@@ -1,12 +1,12 @@
 import { badgeCell, createLevel, together, whatBlocks, DIRS, GENERATOR_VERSION } from './levels.js';
-import { Soundscape } from './audio.js';
+import { prepareSounds, Soundscape } from './audio.js';
 import { cheerText, nextCheer, playingTime } from './messages.js';
 import { LANGUAGES, setLanguage, words } from './words.js';
 import { card, EXTRAS, keySvg, leafSvg, lockSvg, tieSvg } from './extras.js';
 import { flowerName, flowerSvg, garlandSvg } from './flowers.js';
 
 // Shown in Settings. Keep it the same as VERSION in sw.js.
-const VERSION = '2';
+const VERSION = '3';
 
 const $ = (id) => document.getElementById(id);
 const CELL = 10;
@@ -54,13 +54,16 @@ let updateNow = false;
 // --- Sound ---------------------------------------------------------------------
 
 let sound = null;
+// The game works without sound, so a phone that cannot do this just stays quiet.
+prepareSounds(save.current, save.music > 0).catch(() => {});
 
 // Phones only allow sound after the first touch, so this runs on every tap.
 function wakeSound() {
   if (!sound) {
     const Context = window.AudioContext || window.webkitAudioContext;
     if (!Context) return;
-    sound = new Soundscape(new Context(), save);
+    // A little slack, so that a busy phone does not leave gaps, which crackle.
+    sound = new Soundscape(new Context({ latencyHint: 0.06 }), save);
     sound.setLevel(save.current);
     if (save.music > 0) sound.startMusic();
   }
