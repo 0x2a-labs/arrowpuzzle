@@ -6,7 +6,7 @@ import { card, EXTRAS, keySvg, leafSvg, lockSvg, tieSvg } from './extras.js';
 import { flowerName, flowerSvg, garlandSvg } from './flowers.js';
 
 // Shown in Settings. Keep it the same as VERSION in sw.js.
-const VERSION = '3';
+const VERSION = '4';
 
 const $ = (id) => document.getElementById(id);
 const CELL = 10;
@@ -30,6 +30,8 @@ const save = {
   language: 'en',
   lanes: false,
   assist: false, // easier tapping
+  limit: 0, // minutes of play a day before the garden rests, 0 for no limit
+  today: { day: '', played: 0 }, // milliseconds played on that day
 };
 try {
   Object.assign(save, JSON.parse(localStorage.getItem(SAVE_KEY)));
@@ -80,6 +82,8 @@ document.addEventListener('visibilitychange', () => {
   } else {
     sound?.ctx.resume().catch(() => {});
     if (screenName() === 'level') startClock();
+    // It may be a new day.
+    refreshRest();
     lookForUpdate();
   }
   keepScreenOn();
@@ -119,6 +123,7 @@ function showScreen() {
   putAway();
   const name = ['garden', 'level'].includes(screenName()) ? screenName() : 'home';
   for (const el of document.querySelectorAll('.screen')) el.hidden = el.id !== name;
+  if (name === 'level' && !mayPlay(save.current)) return goBack();
   if (name === 'home' && updateReady) return location.reload();
   if (name === 'home') renderHome();
   if (name === 'garden') renderGarden();
@@ -138,7 +143,9 @@ function goBack() {
 function renderHome() {
   const count = finished.size;
   $('home-flower').innerHTML = flowerSvg(count ? Math.max(...finished) : 1);
-  $('home-note').textContent = count ? words.grown(count) : words.welcome;
+  const rests = !mayPlay(save.current);
+  $('home-note').textContent = rests ? words.resting : count ? words.grown(count) : words.welcome;
+  $('play').hidden = rests;
   $('play').textContent = count || save.board ? words.carryOn(save.current) : words.play;
 }
 
@@ -159,6 +166,7 @@ function renderGarden(keepPage = false) {
       tile.setAttribute('aria-label', words.level(n) + (grown ? `, ${words.flowers[flowerName(n)]}` : ''));
       tile.onclick = () => {
         sound?.tap();
+        if (!mayPlay(n)) return goBack();
         save.current = n;
         store();
         go('level');
@@ -189,8 +197,35 @@ function startClock() {
 }
 
 function stopClock() {
-  if (clockStart !== null) elapsed += performance.now() - clockStart;
+  if (clockStart === null) return;
+  save.today = { day: dayNow(), played: playedToday() };
+  elapsed += performance.now() - clockStart;
   clockStart = null;
+  store();
+}
+
+// --- The daily limit. Off unless someone chooses one. It never shows a countdown
+// and never stops a board: it only keeps the next one for tomorrow. ----------------
+
+const LIMITS = [0, 15, 30, 45, 60, 90, 120, 180];
+const MINUTE = 60 * 1000;
+
+// Days begin at four in the morning, so late evenings are not cut in two.
+const dayNow = () => new Date(Date.now() - 4 * 60 * MINUTE).toDateString();
+
+function playedToday() {
+  const running = clockStart === null ? 0 : performance.now() - clockStart;
+  return (save.today.day === dayNow() ? save.today.played : 0) + running;
+}
+
+const resting = () => save.limit > 0 && playedToday() >= save.limit * MINUTE;
+
+// A board that was already begun can always be finished.
+const mayPlay = (n) => !resting() || (save.board?.level === n && save.board.version === GENERATOR_VERSION);
+
+function refreshRest() {
+  if (screenName() === 'home') renderHome();
+  if (screenName() === 'level' && result) describeResult();
 }
 
 function saveBoard() {
@@ -508,6 +543,9 @@ function describeResult() {
   $('done-time').textContent = playingTime(elapsed);
   $('done-mistakes').textContent = mistakes || words.noMistakes;
   $('done-note').textContent = result.isNew ? words.newFlower(flower) : words.sameFlower(flower);
+  const rests = !mayPlay(save.current);
+  $('done-rest').hidden = !rests;
+  $('next').textContent = rests ? words.seeYou : words.nextLevel;
 }
 
 function restNote() {
@@ -707,6 +745,7 @@ $('confirm-yes').onclick = () => {
 
 $('next').onclick = () => {
   sound?.tap();
+  if (!mayPlay(save.current)) return goBack();
   openLevel();
 };
 
@@ -714,6 +753,7 @@ for (const el of document.querySelectorAll('[data-open]')) {
   el.onclick = () => {
     if (el.dataset.open === 'settings') {
       showDifficulty();
+      showLimit();
       $('update-note').textContent = words.version(VERSION);
     }
     $(el.dataset.open).showModal();
@@ -772,6 +812,7 @@ $('difficulty').oninput = () => {
 // A board nobody has touched yet can change straight away.
 const untouched = () => present.size === level?.arrows.length && !mistakes;
 $('settings').addEventListener('close', () => {
+  refreshRest();
   if (screenName() === 'level' && untouched() && level.difficulty !== save.difficulty) openLevel();
 });
 
@@ -779,6 +820,21 @@ $('assist').checked = save.assist;
 $('assist').onchange = () => {
   save.assist = $('assist').checked;
   store();
+};
+
+function showLimit() {
+  const value = save.limit ? playingTime(save.limit * MINUTE) : words.off;
+  $('limit').value = Math.max(0, LIMITS.indexOf(save.limit));
+  $('limit').setAttribute('aria-valuetext', value);
+  $('limit-value').textContent = value;
+  const played = Math.floor(playedToday() / MINUTE) * MINUTE;
+  $('limit-today').textContent = played ? words.playedToday(playingTime(played)) : '';
+}
+$('limit').max = LIMITS.length - 1;
+$('limit').oninput = () => {
+  save.limit = LIMITS[$('limit').value];
+  store();
+  showLimit();
 };
 
 function applyLanguage() {
@@ -790,6 +846,7 @@ function applyLanguage() {
   $('update-note').textContent = words.version(VERSION);
   showVolumes();
   showDifficulty();
+  showLimit();
 }
 for (const radio of document.querySelectorAll('[name="language"]')) {
   radio.checked = radio.value === save.language;

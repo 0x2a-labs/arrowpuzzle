@@ -56,6 +56,7 @@
         <div id="done-flower"></div>
         <h2 id="done-title"></h2>
         <p id="done-note"></p>
+        <p id="done-rest" hidden data-t="restNow"></p>
         <dl id="done-stats">
           <div><dt data-t="time"></dt><dd id="done-time"></dd></div>
           <div><dt data-t="mistakes"></dt><dd id="done-mistakes"></dd></div>
@@ -102,6 +103,12 @@
         <span><b data-t="easierTapping"></b><small data-t="easierTappingAbout"></small></span>
         <input id="assist" type="checkbox" role="switch">
       </label>
+      <div class="slider">
+        <label for="limit"><span><span data-t="dailyLimit"></span> <output id="limit-value"></output></span></label>
+        <input id="limit" type="range" min="0" step="1" aria-describedby="limit-about">
+        <small id="limit-about" data-t="dailyLimitAbout"></small>
+        <small id="limit-today"></small>
+      </div>
     </details>
     <div class="update"><span id="update-note" role="status"></span><button id="update" data-t="checkUpdates"></button></div>
     <button class="primary" data-close data-t="done"></button>
