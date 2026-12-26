@@ -11,7 +11,7 @@ Tap an arrow and it slides out the way it points. Clear them all.
 - English and Telugu (Settings → Language / భాష)
 - Hints and path lines are free and unlimited
 - Optional easier tapping (Settings → Advanced) for small, crowded boards
-- Optional daily limit (Settings → Advanced), off by default: it never interrupts a board, and the garden then rests until 4 in the morning
+- Optional time limit (Settings → Advanced), off by default: it never interrupts a board, and the garden then rests for 5 hours. **Reset now** in the same place ends the rest at once
 - Each finished level grows a South Indian flower: jasmine, marigold, lotus and more
 - Endless levels, and every board can always be finished: no move can get you stuck
 - Soft music and sounds, made by the phone itself, each with its own volume

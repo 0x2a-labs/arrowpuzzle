@@ -104,10 +104,10 @@
         <input id="assist" type="checkbox" role="switch">
       </label>
       <div class="slider">
-        <label for="limit"><span><span data-t="dailyLimit"></span> <output id="limit-value"></output></span></label>
+        <label for="limit"><span><span data-t="timeLimit"></span> <output id="limit-value"></output></span></label>
         <input id="limit" type="range" min="0" step="1" aria-describedby="limit-about">
-        <small id="limit-about" data-t="dailyLimitAbout"></small>
-        <small id="limit-today"></small>
+        <small id="limit-about" data-t="timeLimitAbout"></small>
+        <div class="reset"><small id="limit-played" role="status"></small><button id="limit-reset" data-t="resetNow"></button></div>
       </div>
     </details>
     <div class="update"><span id="update-note" role="status"></span><button id="update" data-t="checkUpdates"></button></div>

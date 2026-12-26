@@ -6,7 +6,7 @@ import { card, EXTRAS, keySvg, leafSvg, lockSvg, tieSvg } from './extras.js';
 import { flowerName, flowerSvg, garlandSvg } from './flowers.js';
 
 // Shown in Settings. Keep it the same as VERSION in sw.js.
-const VERSION = '4';
+const VERSION = '5';
 
 const $ = (id) => document.getElementById(id);
 const CELL = 10;
@@ -30,8 +30,8 @@ const save = {
   language: 'en',
   lanes: false,
   assist: false, // easier tapping
-  limit: 0, // minutes of play a day before the garden rests, 0 for no limit
-  today: { day: '', played: 0 }, // milliseconds played on that day
+  limit: 0, // minutes of play before the garden rests, 0 for no limit
+  play: { time: 0, freshAt: 0 }, // milliseconds played, and when that starts again from nothing
 };
 try {
   Object.assign(save, JSON.parse(localStorage.getItem(SAVE_KEY)));
@@ -82,7 +82,7 @@ document.addEventListener('visibilitychange', () => {
   } else {
     sound?.ctx.resume().catch(() => {});
     if (screenName() === 'level') startClock();
-    // It may be a new day.
+    // The garden may have finished resting.
     refreshRest();
     lookForUpdate();
   }
@@ -198,27 +198,37 @@ function startClock() {
 
 function stopClock() {
   if (clockStart === null) return;
-  save.today = { day: dayNow(), played: playedToday() };
+  countPlay();
   elapsed += performance.now() - clockStart;
   clockStart = null;
   store();
 }
 
-// --- The daily limit. Off unless someone chooses one. It never shows a countdown
-// and never stops a board: it only keeps the next one for tomorrow. ----------------
+// --- The time limit. Off unless someone chooses one. It never shows a countdown
+// and never stops a board: it only keeps the next one until the garden has rested. --
 
 const LIMITS = [0, 15, 30, 45, 60, 90, 120, 180];
 const MINUTE = 60 * 1000;
 
-// Days begin at four in the morning, so late evenings are not cut in two.
-const dayNow = () => new Date(Date.now() - 4 * 60 * MINUTE).toDateString();
+const REST = 5 * 60 * MINUTE;
 
-function playedToday() {
+function playedSoFar() {
   const running = clockStart === null ? 0 : performance.now() - clockStart;
-  return (save.today.day === dayNow() ? save.today.played : 0) + running;
+  const sinceFresh = Date.now() - save.play.freshAt;
+  return sinceFresh < 0 ? save.play.time + running : Math.min(running, sinceFresh);
 }
 
-const resting = () => save.limit > 0 && playedToday() >= save.limit * MINUTE;
+// The time starts again five hours after the limit was reached, or after a break
+// that long. Finishing a board while the garden rests does not make the rest longer.
+function countPlay() {
+  const time = playedSoFar();
+  const limit = save.limit ? save.limit * MINUTE : Infinity;
+  const wasResting = Date.now() < save.play.freshAt && save.play.time >= limit;
+  const freshAt = wasResting ? save.play.freshAt : Date.now() - Math.max(0, time - limit) + REST;
+  save.play = { time, freshAt };
+}
+
+const resting = () => save.limit > 0 && playedSoFar() >= save.limit * MINUTE;
 
 // A board that was already begun can always be finished.
 const mayPlay = (n) => !resting() || (save.board?.level === n && save.board.version === GENERATOR_VERSION);
@@ -827,14 +837,23 @@ function showLimit() {
   $('limit').value = Math.max(0, LIMITS.indexOf(save.limit));
   $('limit').setAttribute('aria-valuetext', value);
   $('limit-value').textContent = value;
-  const played = Math.floor(playedToday() / MINUTE) * MINUTE;
-  $('limit-today').textContent = played ? words.playedToday(playingTime(played)) : '';
+  const played = Math.floor(playedSoFar() / MINUTE) * MINUTE;
+  $('limit-played').textContent = played ? words.playedSoFar(playingTime(played)) : '';
 }
 $('limit').max = LIMITS.length - 1;
 $('limit').oninput = () => {
   save.limit = LIMITS[$('limit').value];
   store();
   showLimit();
+};
+$('limit-reset').onclick = () => {
+  // Settings can be open over a board, with its clock running.
+  const running = clockStart !== null;
+  stopClock();
+  save.play = { time: 0, freshAt: 0 };
+  store();
+  if (running) startClock();
+  $('limit-played').textContent = words.resetDone;
 };
 
 function applyLanguage() {
