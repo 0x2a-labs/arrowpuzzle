@@ -14,7 +14,7 @@ const en = {
   play: 'Play',
   carryOn: (n) => `Continue level ${n}`,
   resting: 'The garden is resting',
-  nextReset: (time) => `Next reset: ${time}`,
+  opensIn: (time) => `Opens in ${time}`,
   install: 'Install on this phone',
   howToPlay: 'How to play',
 
@@ -230,7 +230,7 @@ const te = {
   play: 'ఆడండి',
   carryOn: (n) => `లెవెల్ ${n} కొనసాగించండి`,
   resting: 'తోట విశ్రాంతి తీసుకుంటోంది',
-  nextReset: (time) => `తర్వాతి రీసెట్: ${time}`,
+  opensIn: (time) => `${time} లో తెరుచుకుంటుంది`,
   install: 'ఈ ఫోన్‌లో ఇన్‌స్టాల్ చేయండి',
   howToPlay: 'ఎలా ఆడాలి',
 

@@ -7,7 +7,7 @@ import { flowerName, flowerSvg, garlandSvg } from './flowers.js';
 import { animalArt, animalName, animalSvg } from './animals.js';
 
 // Shown in Settings. Keep it the same as VERSION in sw.js.
-const VERSION = '7';
+const VERSION = '8';
 
 const $ = (id) => document.getElementById(id);
 const CELL = 10;
@@ -154,12 +154,22 @@ function visitors() {
   return [...kinds.values()];
 }
 
-// The next whole minute, so the garden is never still closed at the time shown.
-const clockTime = (ms) =>
-  new Date(Math.ceil(ms / MINUTE) * MINUTE).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
-
 let homeScene = '';
-let resetTimer = 0;
+let restTimer = 0;
+
+// Counts down on the first screen while the garden rests, then opens it.
+function countDown() {
+  clearTimeout(restTimer);
+  if (screenName() !== 'home') return;
+  const wait = save.play.freshAt - Date.now();
+  if (wait <= 0) return renderHome();
+  const seconds = Math.ceil(wait / 1000);
+  const two = (n) => String(n).padStart(2, '0');
+  const [h, m, s] = [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60, seconds % 60];
+  $('home-rest').textContent = words.opensIn(h ? `${h}:${two(m)}:${two(s)}` : `${m}:${two(s)}`);
+  // Wake just as the next second begins.
+  restTimer = setTimeout(countDown, wait % 1000 || 1000);
+}
 
 function renderHome() {
   const count = finished.size;
@@ -179,15 +189,9 @@ function renderHome() {
   const rests = !mayPlay(save.current);
   $('home-note').textContent = rests ? words.resting : count ? words.grown(count, animals.length) : words.welcome;
   $('play').hidden = rests;
-  // When the time played starts again from nothing. The page follows by itself.
-  clearTimeout(resetTimer);
-  const wait = save.play.freshAt - Date.now();
-  const counting = save.limit > 0 && save.play.time > 0 && wait > 0;
-  $('home-reset').hidden = !counting;
-  if (counting) {
-    $('home-reset').textContent = words.nextReset(clockTime(save.play.freshAt));
-    resetTimer = setTimeout(refreshRest, wait + 100);
-  }
+  $('home-rest').hidden = !rests;
+  if (rests) countDown();
+  else clearTimeout(restTimer);
   $('play').textContent = count || save.board ? words.carryOn(save.current) : words.play;
 }
 
@@ -249,8 +253,9 @@ function stopClock() {
   store();
 }
 
-// --- The time limit. Off unless someone chooses one. It never shows a countdown
-// and never stops a board: it only keeps the next one until the garden has rested. --
+// --- The time limit. Off unless someone chooses one. Nothing about it shows
+// during play and it never stops a board: it only keeps the next one until the garden
+// has rested. ---------------------------------------------------------------------
 
 const LIMITS = [0, 15, 30, 45, 60, 90, 120, 180];
 const MINUTE = 60 * 1000;
