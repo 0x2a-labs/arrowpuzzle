@@ -4,7 +4,8 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
-import { FLOWER_KINDS } from '../js/flowers.js';
+import { FLOWER_KINDS, flowerName } from '../js/flowers.js';
+import { ANIMAL_KINDS, animalName } from '../js/animals.js';
 import { createLevel, together, whatBlocks, DIFFICULTIES, DIRS } from '../js/levels.js';
 import { LANGUAGES } from '../js/words.js';
 
@@ -93,6 +94,16 @@ for (const file of files) assert(existsSync(new URL(`../${file}`, import.meta.ur
 for (const [, file] of read('js/main.js').matchAll(/from '\.\/(.+?)'/g)) assert(files.includes(`js/${file}`), `${file} is not in sw.js`);
 console.log('Versions match and every file is there.');
 
+// The garden. Every kind turns up, and flowers grown long ago never change.
+const first = (count, name) => Array.from({ length: count }, (_, i) => name(i + 1));
+assert.deepEqual(new Set(first(26, (n) => flowerName(n))), new Set(FLOWER_KINDS));
+assert.deepEqual(new Set(first(36, animalName).filter(Boolean)), new Set(ANIMAL_KINDS));
+assert.equal(
+  first(15, (n) => flowerName(n, true)).join(),
+  'jasmine,marigold,hibiscus,lotus,jasmine,crossandra,marigold,plumeria,ixora,jasmine,chrysanthemum,marigold,rose,butterfly pea,champak',
+);
+console.log(`${FLOWER_KINDS.length} flowers and ${ANIMAL_KINDS.length} animals.`);
+
 // Words. Every language needs everything English has, in the same form.
 const outline = (value) =>
   value && typeof value === 'object'
@@ -101,6 +112,7 @@ const outline = (value) =>
 for (const [code, list] of Object.entries(LANGUAGES)) {
   assert.deepEqual(outline(list), outline(LANGUAGES.en), `${code}: something is missing or extra`);
   for (const kind of FLOWER_KINDS) assert(list.flowers[kind], `${code}: no name for ${kind}`);
+  for (const kind of ANIMAL_KINDS) assert(list.animals[kind], `${code}: no name for ${kind}`);
   for (const lines of Object.values(list.cheers)) assert.equal(new Set(lines).size, lines.length, `${code}: repeated message`);
   assert.equal(list.difficulties.length, DIFFICULTIES.length);
 }

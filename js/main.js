@@ -4,9 +4,10 @@ import { cheerText, nextCheer, playingTime } from './messages.js';
 import { LANGUAGES, setLanguage, words } from './words.js';
 import { card, EXTRAS, keySvg, leafSvg, lockSvg, tieSvg } from './extras.js';
 import { flowerName, flowerSvg, garlandSvg } from './flowers.js';
+import { animalArt, animalName, animalSvg } from './animals.js';
 
 // Shown in Settings. Keep it the same as VERSION in sw.js.
-const VERSION = '5';
+const VERSION = '6';
 
 const $ = (id) => document.getElementById(id);
 const CELL = 10;
@@ -20,6 +21,7 @@ const SAVE_KEY = 'gentle-arrows';
 const save = {
   current: 1,
   finished: [],
+  early: null, // levels finished before version 6, which keep the flowers they grew
   board: null, // { level, difficulty, version, removed, elapsed, mistakes } for a half-finished board
   difficulty: 1, // place in DIFFICULTIES
   met: [], // which new pieces have been explained
@@ -39,6 +41,8 @@ try {
   // Unreadable save: start fresh rather than fail to open.
 }
 const finished = new Set(save.finished);
+save.early ??= [...finished];
+const early = new Set(save.early);
 
 function store() {
   save.finished = [...finished];
@@ -140,11 +144,35 @@ function goBack() {
   showScreen();
 }
 
+// Levels whose animal has come, newest first, each kind of animal once.
+function visitors() {
+  const kinds = new Map();
+  for (const n of [...finished].sort((a, b) => b - a)) {
+    const kind = animalName(n);
+    if (kind && !kinds.has(kind)) kinds.set(kind, n);
+  }
+  return [...kinds.values()];
+}
+
+let homeScene = '';
+
 function renderHome() {
   const count = finished.size;
-  $('home-flower').innerHTML = flowerSvg(count ? Math.max(...finished) : 1);
+  const newest = count ? Math.max(...finished) : 1;
+  const animals = visitors();
+  // Drawn again only when something is new, so nothing on the page starts over.
+  const scene = `${newest} ${animals}`;
+  if (scene !== homeScene) {
+    homeScene = scene;
+    $('home-bloom').innerHTML = flowerSvg(newest, early.has(newest));
+    const walking = animals.slice(0, 4);
+    $('parade').innerHTML = walking
+      .map((n, i) => `<div class="walker" style="--i:${i};--of:${walking.length}">${animalSvg(n)}</div>`)
+      .join('');
+    $('parade').hidden = !walking.length;
+  }
   const rests = !mayPlay(save.current);
-  $('home-note').textContent = rests ? words.resting : count ? words.grown(count) : words.welcome;
+  $('home-note').textContent = rests ? words.resting : count ? words.grown(count, animals.length) : words.welcome;
   $('play').hidden = rests;
   $('play').textContent = count || save.board ? words.carryOn(save.current) : words.play;
 }
@@ -162,8 +190,11 @@ function renderGarden(keepPage = false) {
       const tile = document.createElement('button');
       const grown = finished.has(n);
       tile.className = `tile${grown ? ' grown' : ''}${n === save.current ? ' current' : ''}`;
-      tile.innerHTML = (grown ? flowerSvg(n) : '') + `<span>${n}</span>`;
-      tile.setAttribute('aria-label', words.level(n) + (grown ? `, ${words.flowers[flowerName(n)]}` : ''));
+      const animal = grown && animalName(n);
+      tile.style.setProperty('--i', i);
+      tile.innerHTML = (grown ? flowerSvg(n, early.has(n)) : '') + (animal ? animalSvg(n) : '') + `<span>${n}</span>`;
+      const living = grown ? [words.flowers[flowerName(n, early.has(n))], ...(animal ? [words.animals[animal]] : [])] : [];
+      tile.setAttribute('aria-label', [words.level(n), ...living].join(', '));
       tile.onclick = () => {
         sound?.tap();
         if (!mayPlay(n)) return goBack();
@@ -538,7 +569,8 @@ function finishLevel(delay) {
   restNote();
   cheerTimer = setTimeout(() => {
     $('board').style.visibility = 'hidden';
-    $('done-flower').innerHTML = flowerSvg(n);
+    $('done-bloom').innerHTML = flowerSvg(n, early.has(n));
+    $('done-animal').innerHTML = animalName(n) ? animalSvg(n) : '';
     describeResult();
     $('done').hidden = false;
     $('play-tools').hidden = true;
@@ -548,11 +580,14 @@ function finishLevel(delay) {
 }
 
 function describeResult() {
-  const flower = words.flowers[flowerName(level.number)];
+  const flower = words.flowers[flowerName(level.number, early.has(level.number))];
+  const animal = words.animals[animalName(level.number)];
   $('done-title').textContent = cheerText(result.cheer);
   $('done-time').textContent = playingTime(elapsed);
   $('done-mistakes').textContent = mistakes || words.noMistakes;
   $('done-note').textContent = result.isNew ? words.newFlower(flower) : words.sameFlower(flower);
+  $('done-visitor').textContent = animal ? (result.isNew ? words.newAnimal(animal) : words.sameAnimal(animal)) : '';
+  $('done-visitor').hidden = !animal;
   const rests = !mayPlay(save.current);
   $('done-rest').hidden = !rests;
   $('next').textContent = rests ? words.seeYou : words.nextLevel;
@@ -958,6 +993,10 @@ $('update').onclick = async () => {
 };
 
 $('garland').innerHTML = garlandSvg();
+$('flutter').innerHTML = animalArt('butterfly');
+$('drift').innerHTML = ['#fffdf4', '#ffa41c', '#ee93b3', '#ffd23a', '#fffdf4', '#ee6f93', '#ffa41c']
+  .map((fill, i) => `<i style="--i:${i};--x:${(i * 41 + 6) % 97};--fill:${fill}"></i>`)
+  .join('');
 applyTheme();
 applyLanguage();
 showScreen();

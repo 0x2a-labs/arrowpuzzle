@@ -13,12 +13,14 @@
 </head>
 <body>
   <main id="home" class="screen">
+    <div id="drift" aria-hidden="true"></div>
     <div id="garland"></div>
     <div class="home-middle">
-      <div id="home-flower"></div>
+      <div id="home-flower"><div id="home-bloom"></div><div id="flutter" aria-hidden="true"></div></div>
       <h1>Gentle Arrows</h1>
       <p id="home-note"></p>
     </div>
+    <div id="parade" aria-hidden="true" hidden></div>
     <div class="home-actions">
       <button id="play" class="primary"></button>
       <button id="to-garden" class="secondary" data-t="myGarden"></button>
@@ -53,9 +55,10 @@
       <svg id="board" role="img" data-t-label="board"></svg>
       <button id="whole" hidden data-t="wholeBoard"></button>
       <div id="done" hidden>
-        <div id="done-flower"></div>
+        <div id="done-flower"><div id="done-bloom"></div><div id="done-animal"></div></div>
         <h2 id="done-title"></h2>
         <p id="done-note"></p>
+        <p id="done-visitor" hidden></p>
         <p id="done-rest" hidden data-t="restNow"></p>
         <dl id="done-stats">
           <div><dt data-t="time"></dt><dd id="done-time"></dd></div>
