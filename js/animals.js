@@ -235,16 +235,17 @@ export const animalName = (n) => (n % EVERY ? undefined : VISITORS[(n / EVERY - 
 export const animalArt = (kind, variant = 0) =>
   `<svg class="animal ${kind}" viewBox="-50 -50 100 100" aria-hidden="true">${DRAW[kind](variant)}</svg>`;
 
-// Who comes to see a finished board: one animal if every tap was right, and two,
-// one on each side, if it was quick. On a lucky quick one, butterflies instead.
+// Who comes to see a board finished without a mistake: one animal, or two, one on
+// each side, if it was also quick. On a lucky quick one, butterflies instead.
 export function guests(n, { clean, quick, lucky }) {
+  if (!clean) return '';
   const first = animalName(n) ?? VISITORS[(n * 5) % VISITORS.length];
   const guest = (side, kind) => `<div class="guest ${side}">${animalArt(kind)}</div>`;
   if (quick && lucky) {
     return Array.from({ length: 5 }, (_, i) => `<div class="guest swarm" style="--i:${i}">${animalArt('butterfly', i)}</div>`).join('');
   }
   if (quick) return guest('left', VISITORS[(VISITORS.indexOf(first) + 7) % VISITORS.length]) + guest('right', first);
-  return clean ? guest('right', first) : '';
+  return guest('right', first);
 }
 
 export const animalSvg = (n) => animalArt(animalName(n), Math.floor((n / EVERY - 1) / VISITORS.length));

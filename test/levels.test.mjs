@@ -105,7 +105,7 @@ assert.equal(
 // Who comes to a finished board.
 const coming = (n, how) => [...guests(n, how).matchAll(/class="animal (\w+)"/g)].map((m) => m[1]);
 for (let n = 1; n <= 72; n++) {
-  assert.equal(coming(n, { clean: false, quick: false }).length, 0);
+  for (const quick of [false, true]) for (const lucky of [false, true]) assert.equal(coming(n, { clean: false, quick, lucky }).length, 0);
   const alone = coming(n, { clean: true, quick: false });
   assert.equal(alone.length, 1);
   if (animalName(n)) assert.equal(alone[0], animalName(n));

@@ -8,7 +8,7 @@ import { animalArt, animalName, animalSvg, guests } from './animals.js';
 import { flyAround, startCloud, stopCloud } from './cloud.js';
 
 // Shown in Settings. Keep it the same as VERSION in sw.js.
-const VERSION = '9';
+const VERSION = '10';
 
 const $ = (id) => document.getElementById(id);
 const CELL = 10;

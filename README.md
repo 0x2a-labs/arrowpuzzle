@@ -14,7 +14,7 @@ Tap an arrow and it slides out the way it points. Clear them all.
 - Optional time limit (Settings → Advanced), off by default: it never interrupts a board, and the garden then rests for 5 hours. The first screen then counts down to when it opens. **Reset now** in the same place ends the rest at once
 - Each finished level grows a South Indian flower, 21 kinds in all: jasmine, marigold, lotus and more
 - Every third level also brings an animal, 12 kinds in all, from a rabbit to an elephant
-- An animal comes to see a board finished without a mistake; finish in under 30 seconds and two come or, one time in ten, a cloud of butterflies fills the screen
+- An animal comes to see a board finished without a mistake; do it in under 30 seconds and two come or, one time in ten, a cloud of butterflies fills the screen
 - The garden moves: flowers sway, and the animals stroll across the first screen (still if the phone is set to reduce motion)
 - Endless levels, and every board can always be finished: no move can get you stuck
 - Soft music and sounds, made by the phone itself, each with its own volume
