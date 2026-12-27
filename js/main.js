@@ -4,7 +4,7 @@ import { cheerText, nextCheer, playingTime } from './messages.js';
 import { LANGUAGES, setLanguage, words } from './words.js';
 import { card, EXTRAS, keySvg, leafSvg, lockSvg, tieSvg } from './extras.js';
 import { flowerName, flowerSvg, garlandSvg } from './flowers.js';
-import { animalArt, animalName, animalSvg, guests } from './animals.js';
+import { animalArt, animalName, animalSvg, cloudArt, guests } from './animals.js';
 
 // Shown in Settings. Keep it the same as VERSION in sw.js.
 const VERSION = '9';
@@ -358,6 +358,7 @@ function openLevel() {
   }
   if (!present.size) present = new Set(level.arrows.map((a) => a.id));
   result = null;
+  $('cloud').replaceChildren();
   drawBoard();
   introduce();
   if (!document.hidden) startClock();
@@ -575,6 +576,12 @@ function sendAway(arrow) {
 }
 
 const QUICK = 30; // seconds
+const LUCKY = 0.1; // how often butterflies come to a quick one
+
+// Each butterfly of the cloud is gone for good once it has flown off.
+$('cloud').addEventListener('animationend', (event) => {
+  if (event.animationName === 'cross') event.target.remove();
+});
 
 function finishLevel(delay) {
   stopClock();
@@ -592,7 +599,12 @@ function finishLevel(delay) {
     $('board').style.visibility = 'hidden';
     $('done-bloom').innerHTML = flowerSvg(n, early.has(n));
     // Counted in whole seconds, as the page shows them.
-    $('done-guests').innerHTML = guests(n, { clean: !mistakes, quick: Math.round(elapsed / 1000) < QUICK });
+    $('done-guests').innerHTML = guests(n, {
+      clean: !mistakes,
+      quick: Math.round(elapsed / 1000) < QUICK,
+      lucky: Math.random() < LUCKY,
+    });
+    if ($('done-guests').querySelector('.swarm') && !calm.matches) $('cloud').innerHTML = cloudArt();
     describeResult();
     $('done').hidden = false;
     $('play-tools').hidden = true;

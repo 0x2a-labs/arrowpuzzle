@@ -110,8 +110,10 @@ for (let n = 1; n <= 72; n++) {
   assert.equal(alone.length, 1);
   if (animalName(n)) assert.equal(alone[0], animalName(n));
   const quick = coming(n, { clean: true, quick: true });
-  if (quick.length === 2) assert.notEqual(quick[0], quick[1]);
-  else assert(quick.length > 2 && quick.every((kind) => kind === 'butterfly'));
+  assert.equal(new Set(quick).size, 2);
+  if (animalName(n)) assert(quick.includes(animalName(n)));
+  assert.equal(coming(n, { clean: true, quick: false, lucky: true }).length, 1);
+  assert.equal(coming(n, { clean: true, quick: true, lucky: true }).join(), Array(5).fill('butterfly').join());
 }
 console.log(`${FLOWER_KINDS.length} flowers and ${ANIMAL_KINDS.length} animals.`);
 

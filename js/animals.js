@@ -236,19 +236,30 @@ export const animalArt = (kind, variant = 0) =>
   `<svg class="animal ${kind}" viewBox="-50 -50 100 100" aria-hidden="true">${DRAW[kind](variant)}</svg>`;
 
 // Who comes to see a finished board: one animal if every tap was right, and two,
-// one on each side, or a cloud of butterflies if it was quick.
-export function guests(n, { clean, quick }) {
-  const own = animalName(n);
-  const first = own ?? VISITORS[(n * 5) % VISITORS.length];
+// one on each side, if it was quick. On a lucky quick one, butterflies instead.
+export function guests(n, { clean, quick, lucky }) {
+  const first = animalName(n) ?? VISITORS[(n * 5) % VISITORS.length];
   const guest = (side, kind) => `<div class="guest ${side}">${animalArt(kind)}</div>`;
-  if (quick && !own && n % 2 === 0) {
-    return [[-16, 4, 30], [88, -8, 34], [-26, 46, 24], [104, 36, 24], [2, 82, 28], [84, 78, 32], [38, -18, 22]]
-      .map(([x, y, size], i) =>
-        `<div class="guest swarm" style="left:${x}%;top:${y}%;width:${size}%;--i:${i}">${animalArt('butterfly', i)}</div>`)
+  if (quick && lucky) {
+    return Array.from({ length: 5 }, (_, i) =>
+      `<div class="guest swarm" style="--i:${i}"><div class="orbit${i % 2 ? ' back' : ''}">${animalArt('butterfly', i)}</div></div>`)
       .join('');
   }
   if (quick) return guest('left', VISITORS[(VISITORS.indexOf(first) + 7) % VISITORS.length]) + guest('right', first);
   return clean ? guest('right', first) : '';
+}
+
+// The rest of the cloud. They rise from the bottom middle to every part of the
+// screen, then flutter off. Places are in hundredths of the screen.
+export function cloudArt() {
+  const [across, down] = [5, 8];
+  const count = across * down;
+  return Array.from({ length: count }, (_, i) => {
+    const x = (((i % across) + 0.5 + Math.sin(i * 7) * 0.35) / across) * 100 - 50;
+    const y = ((Math.floor(i / across) + 0.5 + Math.sin(i * 11) * 0.35) / down) * 100 - 100;
+    const style = `--x:${x.toFixed(1)}vw;--y:${y.toFixed(1)}vh;--turn:${(x * 1.1).toFixed()}deg;--size:${13 + ((i * 5) % 9)}vmin;--wait:${(i * 17) % count}`;
+    return `<div class="flyer" style="${style}">${animalArt('butterfly', i)}</div>`;
+  }).join('');
 }
 
 export const animalSvg = (n) => animalArt(animalName(n), Math.floor((n / EVERY - 1) / VISITORS.length));
