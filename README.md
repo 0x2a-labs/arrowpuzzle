@@ -11,7 +11,7 @@ Tap an arrow and it slides out the way it points. Clear them all.
 - English and Telugu (Settings → Language / భాష)
 - Hints and path lines are free and unlimited
 - Optional easier tapping (Settings → Advanced) for small, crowded boards
-- Optional time limit (Settings → Advanced), off by default: it never interrupts a board, and the garden then rests for 5 hours. **Reset now** in the same place ends the rest at once
+- Optional time limit (Settings → Advanced), off by default: it never interrupts a board, and the garden then rests for 5 hours. The first screen shows when the time next resets. **Reset now** in the same place ends the rest at once
 - Each finished level grows a South Indian flower, 21 kinds in all: jasmine, marigold, lotus and more
 - Every third level also brings an animal, 12 kinds in all, from a rabbit to an elephant
 - The garden moves: flowers sway, and the animals stroll across the first screen (still if the phone is set to reduce motion)

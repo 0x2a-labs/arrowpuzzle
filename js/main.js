@@ -7,7 +7,7 @@ import { flowerName, flowerSvg, garlandSvg } from './flowers.js';
 import { animalArt, animalName, animalSvg } from './animals.js';
 
 // Shown in Settings. Keep it the same as VERSION in sw.js.
-const VERSION = '6';
+const VERSION = '7';
 
 const $ = (id) => document.getElementById(id);
 const CELL = 10;
@@ -154,7 +154,12 @@ function visitors() {
   return [...kinds.values()];
 }
 
+// The next whole minute, so the garden is never still closed at the time shown.
+const clockTime = (ms) =>
+  new Date(Math.ceil(ms / MINUTE) * MINUTE).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+
 let homeScene = '';
+let resetTimer = 0;
 
 function renderHome() {
   const count = finished.size;
@@ -174,6 +179,15 @@ function renderHome() {
   const rests = !mayPlay(save.current);
   $('home-note').textContent = rests ? words.resting : count ? words.grown(count, animals.length) : words.welcome;
   $('play').hidden = rests;
+  // When the time played starts again from nothing. The page follows by itself.
+  clearTimeout(resetTimer);
+  const wait = save.play.freshAt - Date.now();
+  const counting = save.limit > 0 && save.play.time > 0 && wait > 0;
+  $('home-reset').hidden = !counting;
+  if (counting) {
+    $('home-reset').textContent = words.nextReset(clockTime(save.play.freshAt));
+    resetTimer = setTimeout(refreshRest, wait + 100);
+  }
   $('play').textContent = count || save.board ? words.carryOn(save.current) : words.play;
 }
 
@@ -581,13 +595,10 @@ function finishLevel(delay) {
 
 function describeResult() {
   const flower = words.flowers[flowerName(level.number, early.has(level.number))];
-  const animal = words.animals[animalName(level.number)];
   $('done-title').textContent = cheerText(result.cheer);
   $('done-time').textContent = playingTime(elapsed);
   $('done-mistakes').textContent = mistakes || words.noMistakes;
   $('done-note').textContent = result.isNew ? words.newFlower(flower) : words.sameFlower(flower);
-  $('done-visitor').textContent = animal ? (result.isNew ? words.newAnimal(animal) : words.sameAnimal(animal)) : '';
-  $('done-visitor').hidden = !animal;
   const rests = !mayPlay(save.current);
   $('done-rest').hidden = !rests;
   $('next').textContent = rests ? words.seeYou : words.nextLevel;
