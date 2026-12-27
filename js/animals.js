@@ -17,14 +17,19 @@ const eye = (x, y, r = 2.4) =>
   `<circle cx="${x + r * 0.35}" cy="${y - r * 0.35}" r="${r * 0.35}" fill="#fff"/></g>`;
 
 // A part that rocks about the point (x, y), from one angle to another.
-const rock = (x, y, from, to, seconds, inside, kind = 'rock') =>
-  `<g class="${kind}" style="transform-origin:${x}px ${y}px;--from:${from}deg;--to:${to}deg;--t:${seconds}s">${inside}</g>`;
+const rock = (x, y, from, to, seconds, inside) =>
+  `<g class="rock" style="transform-origin:${x}px ${y}px;--from:${from}deg;--to:${to}deg;--t:${seconds}s">${inside}</g>`;
 
-// Legs swing only while an animal walks. Those on the far side are darker.
+// A leg that takes steps: short legs swing wider, so that all steps are as long.
+// Those marked `back` step in turn with the others.
 const leg = (x, top, width, fill, stroke, back = false, foot = '') =>
-  rock(x, top, back ? 13 : -13, back ? -13 : 13, 0.7,
-    path(`M${x - width / 2} ${top}V${GROUND - 2}Q${x - width / 2} ${GROUND} ${x - width / 2 + 2} ${GROUND}H${x + width / 2 - 1}Q${x + width / 2 + 1} ${GROUND} ${x + width / 2} ${GROUND - 3}V${top}Z`, fill, stroke) + foot,
-    'leg');
+  `<g class="leg" style="transform-origin:${x}px ${top}px;--swing:${((Math.atan(9 / (GROUND - top)) * 180) / Math.PI).toFixed()}deg;--turn:${back ? 0.5 : 0};--at:${((x + 50) / 100).toFixed(2)}">` +
+  path(`M${x - width / 2} ${top}V${GROUND - 2}Q${x - width / 2} ${GROUND} ${x - width / 2 + 2} ${GROUND}H${x + width / 2 - 1}Q${x + width / 2 + 1} ${GROUND} ${x + width / 2} ${GROUND - 3}V${top}Z`, fill, stroke) +
+  `${foot}</g>`;
+
+// Legs of the ones that hop: they stretch out in the jump and fold up again.
+const kick = (x, y, angle, stretch, inside) =>
+  `<g class="kick" style="transform-origin:${x}px ${y}px;--angle:${angle}deg;--stretch:${stretch}">${inside}</g>`;
 
 const DRAW = {
   rabbit: (v) => {
@@ -33,9 +38,8 @@ const DRAW = {
     return (
       `<circle cx="-29" cy="25" r="8" fill="#fff" stroke="${edge}"/>` +
       oval(-6, 21, 25, 20, fur, edge) +
-      oval(9, 39, 10, 5, fur, edge) +
-      path('M-24 30C-22 14 -2 14 0 30C1 38 -4 43 -12 43H-2C2 43 4 38 0 37', fur, edge) +
-      oval(-9, 40, 15, 4.5, fur, edge) +
+      kick(4, 30, -38, 1.15, oval(9, 39, 10, 5, fur, edge)) +
+      kick(-12, 24, 34, 1.25, oval(-9, 40, 15, 4.5, fur, edge) + path('M-24 30C-22 14 -2 14 0 30C1 36 -3 40 -10 40C-18 40 -24 37 -24 30Z', fur, edge)) +
       rock(12, -10, -9, 3, 1.7, ear(8, -14)) + rock(17, -10, -2, 8, 2.3, ear(20, 8)) +
       oval(18, 1, 17, 15, fur, edge) +
       eye(23, -3, 2.8) + oval(20, 5, 3.6, 2.4, inner) +
@@ -71,7 +75,7 @@ const DRAW = {
       path('M-16 42C-22 22 -8 4 8 2C20 4 21 26 15 42Z', fur, edge) +
       path('M-10 36C-11 22 -5 12 4 8M-3 36C-4 24 0 16 7 11', 'none', cream, 2.2) +
       path('M14 12C19 22 17 34 11 41C6 34 7 20 14 12Z', cream) +
-      oval(-3, 39, 13, 5, fur, edge) +
+      kick(-8, 28, 32, 1.2, path('M-15 34C-14 22 2 22 3 34C2 39 -13 40 -15 34Z', fur, edge) + oval(-3, 39, 13, 5, fur, edge)) +
       oval(5, -18, 4.4, 6, fur, edge, -18) + oval(15, -20, 4, 5.5, fur, edge, 10) +
       path('M-3 -4C-2 -17 14 -21 24 -12C32 -6 34 -2 30 2C22 9 -2 10 -3 -4Z', fur, edge) +
       path('M12 6C18 2 26 2 31 0C26 8 16 9 12 6Z', cream) +
@@ -121,16 +125,18 @@ const DRAW = {
 
   tortoise: () => {
     const [skin, edge, shell, line] = ['#a9b665', '#6b7634', '#8a6a3a', '#5a4220'];
+    // Everything but the legs stands a little higher, so that the steps can be seen.
+    const raised = (inside) => `<g transform="translate(0 -7)">${inside}</g>`;
     return (
-      path('M-34 34L-46 40L-32 40Z', skin, edge) +
-      leg(-13, 32, 9, '#95a253', edge, true) + leg(14, 32, 9, '#95a253', edge) +
-      `<g class="peek">${path('M18 34C26 34 24 18 30 11C36 5 47 9 46 18C45 26 38 25 35 30C32 38 24 42 18 40Z', skin, edge)}${eye(39, 15, 2.3)}${path('M46 20Q42 23 39 21', 'none', edge)}</g>` +
-      leg(-24, 32, 10, skin, edge) + leg(20, 32, 10, skin, edge, true) +
-      path('M-38 33C-36 2 -20 -9 -4 -9C14 -9 28 4 29 33Z', shell, line) +
+      raised(path('M-34 34L-46 40L-32 40Z', skin, edge)) +
+      leg(-13, 27, 9, '#95a253', edge, true) + leg(14, 27, 9, '#95a253', edge) +
+      raised(`<g class="peek">${path('M18 34C26 34 24 18 30 11C36 5 47 9 46 18C45 26 38 25 35 30C32 38 24 42 18 40Z', skin, edge)}${eye(39, 15, 2.3)}${path('M46 20Q42 23 39 21', 'none', edge)}</g>`) +
+      leg(-24, 27, 10, skin, edge) + leg(20, 27, 10, skin, edge, true) +
+      raised(path('M-38 33C-36 2 -20 -9 -4 -9C14 -9 28 4 29 33Z', shell, line) +
       path('M-14 -4L4 -4L10 10L-4 19L-19 10Z', '#c39a55', line) +
       path('M-19 10L-34 17M-14 -4L-20 -5M4 -4L10 -6M10 10L26 16M-4 19V32', 'none', line, 1.4) +
       path('M-32 20L-20 14L-8 21L-9 30L-33 30ZM1 21L11 14L23 19L26 30L2 30Z', '#b0874a', line, 0.8) +
-      path('M-41 34Q-4 27 32 34Q33 39 28 39H-37Q-42 39 -41 34Z', '#d2b06d', line)
+      path('M-41 34Q-4 27 32 34Q33 39 28 39H-37Q-42 39 -41 34Z', '#d2b06d', line))
     );
   },
 
@@ -216,13 +222,13 @@ const DRAW = {
     const [skin, edge, pale] = ['#69b84a', '#377524', '#dcefb0'];
     const bulge = (x) => `<circle cx="${x}" cy="-9" r="9" fill="${skin}" stroke="${edge}"/><circle cx="${x + 0.5}" cy="-9.5" r="6" fill="#fffbe6"/>` + eye(x + 1.5, -9.5, 3.2);
     return (
-      path('M-24 38C-44 44 -46 16 -26 12L-10 34Z', '#57a03b', edge) + path('M-34 40L-46 44H-14L-20 38Z', skin, edge) +
-      path('M26 38C44 42 44 18 30 14L14 34Z', '#57a03b', edge) + path('M32 40L44 44H14L20 38Z', skin, edge) +
+      kick(-20, 16, 12, 1.45, path('M-24 38C-44 44 -46 16 -26 12L-10 34Z', '#57a03b', edge) + path('M-34 40L-46 44H-14L-20 38Z', skin, edge)) +
+      kick(22, 16, -12, 1.45, path('M26 38C44 42 44 18 30 14L14 34Z', '#57a03b', edge) + path('M32 40L44 44H14L20 38Z', skin, edge)) +
       oval(1, 18, 30, 24, skin, edge) + `<g class="puff" style="transform-origin:2px 26px">${oval(2, 27, 20, 14, pale)}</g>` +
       bulge(-13) + bulge(15) +
       path('M-17 10Q2 24 21 10', 'none', edge, 1.8) + oval(-18, 13, 3.4, 2.2, '#f2a58c') + oval(23, 13, 3.4, 2.2, '#f2a58c') +
       [[-20, 24], [23, 24], [2, -3]].map(([x, y]) => `<circle cx="${x}" cy="${y}" r="2.2" fill="${edge}" opacity="0.45"/>`).join('') +
-      path('M-10 30L-14 44H-4L-5 32ZM13 32L12 44H22L17 30Z', skin, edge)
+      kick(-8, 30, 26, 1.1, path('M-10 30L-14 44H-4L-5 32Z', skin, edge)) + kick(15, 30, -26, 1.1, path('M13 32L12 44H22L17 30Z', skin, edge))
     );
   },
 };
