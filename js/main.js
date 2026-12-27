@@ -4,7 +4,8 @@ import { cheerText, nextCheer, playingTime } from './messages.js';
 import { LANGUAGES, setLanguage, words } from './words.js';
 import { card, EXTRAS, keySvg, leafSvg, lockSvg, tieSvg } from './extras.js';
 import { flowerName, flowerSvg, garlandSvg } from './flowers.js';
-import { animalArt, animalName, animalSvg, cloudArt, guests } from './animals.js';
+import { animalArt, animalName, animalSvg, guests } from './animals.js';
+import { flyAround, startCloud, stopCloud } from './cloud.js';
 
 // Shown in Settings. Keep it the same as VERSION in sw.js.
 const VERSION = '9';
@@ -358,7 +359,7 @@ function openLevel() {
   }
   if (!present.size) present = new Set(level.arrows.map((a) => a.id));
   result = null;
-  $('cloud').replaceChildren();
+  stopCloud($('cloud'));
   drawBoard();
   introduce();
   if (!document.hidden) startClock();
@@ -578,11 +579,6 @@ function sendAway(arrow) {
 const QUICK = 30; // seconds
 const LUCKY = 0.1; // how often butterflies come to a quick one
 
-// Each butterfly of the cloud is gone for good once it has flown off.
-$('cloud').addEventListener('animationend', (event) => {
-  if (event.animationName === 'cross') event.target.remove();
-});
-
 function finishLevel(delay) {
   stopClock();
   const n = level.number;
@@ -604,9 +600,12 @@ function finishLevel(delay) {
       quick: Math.round(elapsed / 1000) < QUICK,
       lucky: Math.random() < LUCKY,
     });
-    if ($('done-guests').querySelector('.swarm') && !calm.matches) $('cloud').innerHTML = cloudArt();
     describeResult();
     $('done').hidden = false;
+    if ($('done-guests').querySelector('.swarm')) {
+      flyAround($('done-flower'), !calm.matches);
+      if (!calm.matches) startCloud($('cloud'));
+    }
     $('play-tools').hidden = true;
     $('done-tools').hidden = false;
     sound?.levelDone();

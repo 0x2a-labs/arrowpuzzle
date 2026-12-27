@@ -197,15 +197,9 @@ button.tile .animal { position: absolute; right: 3px; bottom: 5px; width: 46%; }
 .guest.left { left: -24%; bottom: -8%; }
 .guest.right { right: -24%; bottom: -8%; scale: -1 1; }
 .guest { pointer-events: none; }
-/* Butterflies circle the flower, each looking the way it flies. */
-.guest.swarm { inset: 0; width: auto; }
-.orbit { position: absolute; inset: 0; rotate: calc(var(--i) * 72deg); }
-.orbit .animal { position: absolute; left: 37%; top: -14%; width: 26%; rotate: 66deg; }
-.orbit.back .animal { rotate: -114deg; }
+.guest.swarm { left: 37%; top: 37%; width: 26%; }
 #stage:has(#done:not([hidden])) { overflow: visible; }
-#cloud { position: fixed; inset: 0; z-index: 1; overflow: hidden; pointer-events: none; }
-.flyer { position: absolute; left: 50%; top: 100%; width: var(--size); max-width: 110px; aspect-ratio: 1; margin-left: calc(var(--size) / -2); }
-.flyer .animal { display: block; width: 100%; height: 100%; }
+#cloud { position: fixed; inset: 0; width: 100%; height: 100%; z-index: 1; pointer-events: none; }
 #done p { margin-top: 6px; color: var(--soft-ink); }
 #done-stats { display: flex; margin: 24px 0 0; }
 #done-stats div { padding: 0 24px; }
@@ -226,18 +220,8 @@ button.tile .animal { position: absolute; right: 3px; bottom: 5px; width: 46%; }
 @keyframes hop { 0%, 45%, 100% { transform: none; } 20% { transform: translateY(-14px); } }
 @keyframes bob { from { transform: translateY(2px); } to { transform: translateY(-8px); } }
 @keyframes arrive { from { transform: translateX(-120px); opacity: 0; } }
-@keyframes gather { from { transform: translateY(75vh) scale(0.4); } }
-@keyframes orbit { to { transform: rotate(1turn); } }
-@keyframes wander { from { translate: 0 -30%; } to { translate: 0 45%; } }
 /* The whole butterfly narrows about its own leaning body, which costs far less than moving each wing. */
 @keyframes beat { to { transform: rotate(24deg) scaleX(0.3) rotate(-24deg); } }
-@keyframes cross {
-  0% { transform: scale(0.3) rotate(var(--turn)); opacity: 1; }
-  40% { transform: translate(var(--x), var(--y)) rotate(calc(var(--turn) * 0.5)); }
-  52% { transform: translate(calc(var(--x) + 3vw), calc(var(--y) - 2vh)) rotate(-12deg); }
-  64% { transform: translate(calc(var(--x) - 2vw), calc(var(--y) + 1vh)) rotate(10deg); opacity: 1; }
-  100% { transform: translate(calc(var(--x) * 1.7), calc(var(--y) - 30vh)) scale(0.7) rotate(var(--turn)); opacity: 0; }
-}
 @keyframes fall {
   0% { transform: translate(0, -5vh) rotate(0); opacity: 0; }
   12%, 80% { opacity: 0.55; }
@@ -273,13 +257,12 @@ button.tile .animal { position: absolute; right: 3px; bottom: 5px; width: 46%; }
   .tile .animal.animal { transform-origin: 50% 100%; animation: sway 1.5s ease-in-out calc(var(--i) * -0.4s) infinite alternate; }
   .tile .animal * { animation: none; }
   .guest { animation: arrive 1.6s ease-out 1s backwards; }
-  .guest.swarm { animation: gather 2.2s cubic-bezier(0.3, 0, 0.3, 1) calc(var(--i) * 0.2s) backwards; }
-  .orbit { animation: orbit calc(9s + var(--i) * 1.3s) linear infinite; }
-  .orbit.back { animation-direction: reverse; }
-  .orbit .animal.animal { animation: beat 0.22s ease-in-out infinite alternate, wander calc(1.7s + var(--i) * 0.3s) ease-in-out infinite alternate; }
-  .flyer { animation: cross 4.4s ease-in-out calc(var(--wait) * 25ms) both; }
-  .flyer .animal { animation: beat 0.2s ease-in-out calc(var(--wait) * -70ms) infinite alternate; }
-  :is(.orbit, .flyer) .flap { animation: none; }
+  /* The petals wait while the cloud passes, to leave slow phones enough time for it. */
+  #level:has(#cloud:not([hidden])) #done-bloom .petal { animation-name: open, none; }
+  .guest.swarm { animation: none; }
+  .guest.swarm .animal { animation: beat 0.22s ease-in-out calc(var(--i) * -0.09s) infinite alternate; }
+  .guest.swarm.sits .animal { animation-duration: 0.9s; }
+  .swarm .flap { animation: none; }
   #flutter { animation: flutter 17s ease-in-out infinite; }
   #drift i { animation: fall calc(11s + var(--i) * 1.3s) linear calc(var(--i) * -2.9s) infinite; }
 }

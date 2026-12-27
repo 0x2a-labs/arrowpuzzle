@@ -241,25 +241,10 @@ export function guests(n, { clean, quick, lucky }) {
   const first = animalName(n) ?? VISITORS[(n * 5) % VISITORS.length];
   const guest = (side, kind) => `<div class="guest ${side}">${animalArt(kind)}</div>`;
   if (quick && lucky) {
-    return Array.from({ length: 5 }, (_, i) =>
-      `<div class="guest swarm" style="--i:${i}"><div class="orbit${i % 2 ? ' back' : ''}">${animalArt('butterfly', i)}</div></div>`)
-      .join('');
+    return Array.from({ length: 5 }, (_, i) => `<div class="guest swarm" style="--i:${i}">${animalArt('butterfly', i)}</div>`).join('');
   }
   if (quick) return guest('left', VISITORS[(VISITORS.indexOf(first) + 7) % VISITORS.length]) + guest('right', first);
   return clean ? guest('right', first) : '';
-}
-
-// The rest of the cloud. They rise from the bottom middle to every part of the
-// screen, then flutter off. Places are in hundredths of the screen.
-export function cloudArt() {
-  const [across, down] = [5, 8];
-  const count = across * down;
-  return Array.from({ length: count }, (_, i) => {
-    const x = (((i % across) + 0.5 + Math.sin(i * 7) * 0.35) / across) * 100 - 50;
-    const y = ((Math.floor(i / across) + 0.5 + Math.sin(i * 11) * 0.35) / down) * 100 - 100;
-    const style = `--x:${x.toFixed(1)}vw;--y:${y.toFixed(1)}vh;--turn:${(x * 1.1).toFixed()}deg;--size:${13 + ((i * 5) % 9)}vmin;--wait:${(i * 17) % count}`;
-    return `<div class="flyer" style="${style}">${animalArt('butterfly', i)}</div>`;
-  }).join('');
 }
 
 export const animalSvg = (n) => animalArt(animalName(n), Math.floor((n / EVERY - 1) / VISITORS.length));
