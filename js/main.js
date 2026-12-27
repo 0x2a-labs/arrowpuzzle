@@ -4,10 +4,10 @@ import { cheerText, nextCheer, playingTime } from './messages.js';
 import { LANGUAGES, setLanguage, words } from './words.js';
 import { card, EXTRAS, keySvg, leafSvg, lockSvg, tieSvg } from './extras.js';
 import { flowerName, flowerSvg, garlandSvg } from './flowers.js';
-import { animalArt, animalName, animalSvg } from './animals.js';
+import { animalArt, animalName, animalSvg, guests } from './animals.js';
 
 // Shown in Settings. Keep it the same as VERSION in sw.js.
-const VERSION = '8';
+const VERSION = '9';
 
 const $ = (id) => document.getElementById(id);
 const CELL = 10;
@@ -574,6 +574,8 @@ function sendAway(arrow) {
   return duration;
 }
 
+const QUICK = 30; // seconds
+
 function finishLevel(delay) {
   stopClock();
   const n = level.number;
@@ -589,7 +591,8 @@ function finishLevel(delay) {
   cheerTimer = setTimeout(() => {
     $('board').style.visibility = 'hidden';
     $('done-bloom').innerHTML = flowerSvg(n, early.has(n));
-    $('done-animal').innerHTML = animalName(n) ? animalSvg(n) : '';
+    // Counted in whole seconds, as the page shows them.
+    $('done-guests').innerHTML = guests(n, { clean: !mistakes, quick: Math.round(elapsed / 1000) < QUICK });
     describeResult();
     $('done').hidden = false;
     $('play-tools').hidden = true;

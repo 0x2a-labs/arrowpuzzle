@@ -191,7 +191,11 @@ button.tile .animal { position: absolute; right: 3px; bottom: 5px; width: 46%; }
 #done:has(#done-rest:not([hidden])) #done-flower { width: min(42%, 220px); margin-bottom: 18px; }
 #done p, #home-note { text-wrap: balance; }
 #done h2 { font-size: 34px; line-height: 1.15; }
-#done-animal .animal { position: absolute; right: -20%; bottom: -8%; width: 52%; }
+/* Animals are drawn looking right. The one on the right turns to face the flower. */
+.guest { position: absolute; width: 52%; }
+.guest .animal { display: block; width: 100%; }
+.guest.left { left: -24%; bottom: -8%; }
+.guest.right { right: -24%; bottom: -8%; scale: -1 1; }
 #done p { margin-top: 6px; color: var(--soft-ink); }
 #done-stats { display: flex; margin: 24px 0 0; }
 #done-stats div { padding: 0 24px; }
@@ -211,7 +215,9 @@ button.tile .animal { position: absolute; right: 3px; bottom: 5px; width: 46%; }
 @keyframes stroll { from { transform: translateX(-90px); } to { transform: translateX(calc(100% + 10px)); } }
 @keyframes hop { 0%, 45%, 100% { transform: none; } 20% { transform: translateY(-14px); } }
 @keyframes bob { from { transform: translateY(2px); } to { transform: translateY(-8px); } }
-@keyframes arrive { from { transform: translateX(120px); opacity: 0; } }
+@keyframes arrive { from { transform: translateX(-120px); opacity: 0; } }
+@keyframes gather { from { transform: translateY(140px) scale(0.3); opacity: 0; } }
+@keyframes hover { 0%, 100% { transform: none; } 30% { transform: translate(9px, -12px) rotate(14deg); } 65% { transform: translate(-8px, 6px) rotate(-16deg); } }
 @keyframes fall {
   0% { transform: translate(0, -5vh) rotate(0); opacity: 0; }
   12%, 80% { opacity: 0.55; }
@@ -246,7 +252,9 @@ button.tile .animal { position: absolute; right: 3px; bottom: 5px; width: 46%; }
   /* A page full of animals: each moves as one piece, which is easy on the battery. */
   .tile .animal.animal { transform-origin: 50% 100%; animation: sway 1.5s ease-in-out calc(var(--i) * -0.4s) infinite alternate; }
   .tile .animal * { animation: none; }
-  #done-animal { animation: arrive 1.6s ease-out 1s backwards; }
+  .guest { animation: arrive 1.6s ease-out 1s backwards; }
+  .guest.swarm { animation: gather 1.5s ease-out calc(0.8s + var(--i) * 0.18s) backwards; }
+  .guest.swarm .animal { animation: hover calc(3s + var(--i) * 0.35s) ease-in-out infinite; }
   #flutter { animation: flutter 17s ease-in-out infinite; }
   #drift i { animation: fall calc(11s + var(--i) * 1.3s) linear calc(var(--i) * -2.9s) infinite; }
 }

@@ -235,4 +235,20 @@ export const animalName = (n) => (n % EVERY ? undefined : VISITORS[(n / EVERY - 
 export const animalArt = (kind, variant = 0) =>
   `<svg class="animal ${kind}" viewBox="-50 -50 100 100" aria-hidden="true">${DRAW[kind](variant)}</svg>`;
 
+// Who comes to see a finished board: one animal if every tap was right, and two,
+// one on each side, or a cloud of butterflies if it was quick.
+export function guests(n, { clean, quick }) {
+  const own = animalName(n);
+  const first = own ?? VISITORS[(n * 5) % VISITORS.length];
+  const guest = (side, kind) => `<div class="guest ${side}">${animalArt(kind)}</div>`;
+  if (quick && !own && n % 2 === 0) {
+    return [[-16, 4, 30], [88, -8, 34], [-26, 46, 24], [104, 36, 24], [2, 82, 28], [84, 78, 32], [38, -18, 22]]
+      .map(([x, y, size], i) =>
+        `<div class="guest swarm" style="left:${x}%;top:${y}%;width:${size}%;--i:${i}">${animalArt('butterfly', i)}</div>`)
+      .join('');
+  }
+  if (quick) return guest('left', VISITORS[(VISITORS.indexOf(first) + 7) % VISITORS.length]) + guest('right', first);
+  return clean ? guest('right', first) : '';
+}
+
 export const animalSvg = (n) => animalArt(animalName(n), Math.floor((n / EVERY - 1) / VISITORS.length));

@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { FLOWER_KINDS, flowerName } from '../js/flowers.js';
-import { ANIMAL_KINDS, animalName } from '../js/animals.js';
+import { ANIMAL_KINDS, animalName, guests } from '../js/animals.js';
 import { createLevel, together, whatBlocks, DIFFICULTIES, DIRS } from '../js/levels.js';
 import { LANGUAGES } from '../js/words.js';
 
@@ -102,6 +102,17 @@ assert.equal(
   first(15, (n) => flowerName(n, true)).join(),
   'jasmine,marigold,hibiscus,lotus,jasmine,crossandra,marigold,plumeria,ixora,jasmine,chrysanthemum,marigold,rose,butterfly pea,champak',
 );
+// Who comes to a finished board.
+const coming = (n, how) => [...guests(n, how).matchAll(/class="animal (\w+)"/g)].map((m) => m[1]);
+for (let n = 1; n <= 72; n++) {
+  assert.equal(coming(n, { clean: false, quick: false }).length, 0);
+  const alone = coming(n, { clean: true, quick: false });
+  assert.equal(alone.length, 1);
+  if (animalName(n)) assert.equal(alone[0], animalName(n));
+  const quick = coming(n, { clean: true, quick: true });
+  if (quick.length === 2) assert.notEqual(quick[0], quick[1]);
+  else assert(quick.length > 2 && quick.every((kind) => kind === 'butterfly'));
+}
 console.log(`${FLOWER_KINDS.length} flowers and ${ANIMAL_KINDS.length} animals.`);
 
 // Words. Every language needs everything English has, in the same form.
