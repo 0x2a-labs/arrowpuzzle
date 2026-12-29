@@ -1,0 +1,160 @@
+/// Everything on the screen: the silk, the pane of glass, and the board on it.
+/// Blood does the drawing itself, through the browser's WebGL.
+namespace arrows
+
+/// The browser's side of drawing. `js/board.js` has these functions.
+pub extern service Gl {
+    /// Prepares a pair of shaders and gives back its number, or 0 if that failed.
+    fn program(vertex: [u8], fragment: [u8]) -> u32 = "gl_program"
+    /// Hands over the corners of a mesh, `STRIDE` numbers each.
+    fn upload(mesh: u32, corners: [f32]) = "gl_upload"
+    /// The numbers every shader can read.
+    fn uniforms(values: [f32]) = "gl_uniforms"
+    /// Draws to the screen (0), or to the small picture of the silk (1) or the glow (2).
+    /// In the glow, where two things overlap the brighter one counts.
+    fn target(which: u32, width: u32, height: u32) = "gl_target"
+    /// Draws a mesh, or with mesh 0 one triangle that covers everything.
+    fn draw(program: u32, mesh: u32, corners: u32) = "gl_draw"
+}
+
+const GROUND: u32 = 1
+const LANES: u32 = 2
+const BODIES: u32 = 3
+const TIPS: u32 = 4
+const THREADS: u32 = 5
+const BADGES: u32 = 6
+const MOTES: u32 = 7
+
+/// What the pane or the light is gathered around.
+@derive(Copy, Eq)
+pub enum Focus { Nothing, Board, Flower }
+
+pub struct Scene {
+    pub game: Game
+    shapes: Shapes
+    silk: u32 = 0
+    glass: u32 = 0
+    ribbons: u32 = 0
+    stamps: u32 = 0
+    pub width: f64 = 1.0
+    pub height: f64 = 1.0
+    pub density: f64 = 1.0
+    /// The pane behind the board, and the flower on the other pages.
+    pub pane: Rect
+    pub flower: Rect
+    pub focus: Focus = .Nothing
+    pub evening: bool = false
+    pub lanes: bool = false
+    pub tilt: Point
+    /// Values that follow the ones above softly.
+    dusk: f64 = -1.0
+    paths: f64 = 0.0
+    pane_shown: f64 = 0.0
+    flower_shown: f64 = 0.0
+    lean: Point
+    /// Seconds the film has been flowing.
+    flowing: f64 = 40.0
+    last: f64 = 0.0
+}
+
+pub fn Scene.new() -> Scene {
+    let nowhere = Rect { x: 0.0, y: 0.0, w: 1.0, h: 1.0 }
+    let still = Point { x: 0.0, y: 0.0 }
+    Scene { game: Game.new(), shapes: Shapes.new(), pane: nowhere, flower: nowhere, tilt: still, lean: still }
+}
+
+/// Prepares the shaders. Needed at the start, and again if the phone takes the
+/// graphics chip away for a while.
+pub fn Scene.prepare(mut s: Scene) -> bool needs { Gl } {
+    s.silk = Gl.program("${COMMON}${COVER_VS}", "${COMMON}${SILK_FS}")
+    s.glass = Gl.program("${COMMON}${COVER_VS}", "${COMMON}${GLASS_FS}")
+    s.ribbons = Gl.program("${COMMON}${RIBBON_VS}", "${COMMON}${GLAZE}${RIBBON_FS}")
+    s.stamps = Gl.program("${COMMON}${STAMP_VS}", "${COMMON}${GLAZE}${STAMP_FS}")
+    s.game.stale = true
+    s.silk != 0 && s.glass != 0 && s.ribbons != 0 && s.stamps != 0
+}
+
+/// Moves `value` towards `goal`, most of the way within `ms` milliseconds.
+fn follow(mut value: f64, goal: f64, passed: f64, ms: f64) -> bool {
+    value += (goal - value) * (1.0 - std.f64.exp(-passed * 2.5 / ms))
+    if (goal - value).abs() < 0.002 { value = goal }
+    value != goal
+}
+
+fn lit(on: bool) -> f64 { if on { 1.0 } else { 0.0 } }
+
+/// Draws one picture. True while something other than the slow flow is moving.
+pub fn Scene.frame(mut s: Scene, now: f64) -> bool needs { Gl } {
+    let passed = std.f64.clamp(now - s.last, 0.0, 100.0)
+    s.last = now
+    if !s.game.calm { s.flowing += passed / 1000.0 }
+    if s.dusk < 0.0 { s.dusk = lit(s.evening) }
+    let busy = s.game.advance(now, passed)
+    if follow(mut s.dusk, lit(s.evening), passed, 500.0) { busy = true }
+    if follow(mut s.paths, lit(s.lanes), passed, 250.0) { busy = true }
+    if follow(mut s.pane_shown, lit(s.focus == .Board), passed, 400.0) { busy = true }
+    if follow(mut s.flower_shown, lit(s.focus == .Flower), passed, 900.0) { busy = true }
+    // The lean of the phone is followed too, but does not count as busy.
+    let _ = follow(mut s.lean.x, s.tilt.x, passed, 500.0)
+    let _ = follow(mut s.lean.y, s.tilt.y, passed, 500.0)
+
+    let playing = s.focus == .Board
+    if playing && s.game.stale {
+        s.game.draw(mut s.shapes, now)
+        s.game.stale = false
+        Gl.upload(GROUND, s.shapes.ground)
+        Gl.upload(LANES, s.shapes.lanes)
+        Gl.upload(BODIES, s.shapes.bodies)
+        Gl.upload(TIPS, s.shapes.tips)
+        Gl.upload(THREADS, s.shapes.threads)
+        Gl.upload(BADGES, s.shapes.badges)
+        Gl.upload(MOTES, s.shapes.motes)
+    }
+
+    Gl.uniforms(s.uniforms(now, 0.0))
+    Gl.target(1, (s.width * 0.6).to_u32(), (s.height * 0.6).to_u32())
+    Gl.draw(s.silk, 0, 3)
+    if playing {
+        // Light and shadow under the arrows.
+        Gl.uniforms(s.uniforms(now, 1.0))
+        Gl.target(2, s.width.to_u32(), s.height.to_u32())
+        s.show(s.ribbons, BODIES, s.shapes.bodies)
+        s.show(s.stamps, TIPS, s.shapes.tips)
+        Gl.uniforms(s.uniforms(now, 0.0))
+    }
+    Gl.target(0, (s.width * s.density).round().to_u32(), (s.height * s.density).round().to_u32())
+    Gl.draw(s.glass, 0, 3)
+    if playing {
+        s.show(s.stamps, GROUND, s.shapes.ground)
+        if s.paths > 0.0 { s.show(s.ribbons, LANES, s.shapes.lanes) }
+        s.show(s.ribbons, BODIES, s.shapes.bodies)
+        s.show(s.stamps, TIPS, s.shapes.tips)
+        s.show(s.ribbons, THREADS, s.shapes.threads)
+        s.show(s.stamps, BADGES, s.shapes.badges)
+        s.show(s.stamps, MOTES, s.shapes.motes)
+    }
+    busy
+}
+
+fn Scene.show(s: Scene, program: u32, mesh: u32, corners: Vec<f32>) needs { Gl } {
+    if !corners.is_empty() { Gl.draw(program, mesh, (corners.len() / STRIDE).to_u32()) }
+}
+
+/// See `COMMON` in shaders.blood for what each one means.
+fn Scene.uniforms(s: Scene, now: f64, under: f64) -> Vec<f32> {
+    let g: view Game = s.game
+    let pane = s.pane.middle()
+    let flower = s.flower.middle()
+    let origin = g.to_screen(Point { x: 0.0, y: 0.0 })
+    let out = Vec.with_capacity<f32>(64)
+    put(mut out, s.width, s.height, s.flowing, s.density)
+    put(mut out, s.lean.x, s.lean.y, s.dusk, 0.0)
+    put(mut out, pane.x, pane.y, s.pane.w / 2.0, s.pane.h / 2.0)
+    put(mut out, 28.0, lit(g.is_zoomed()), s.pane_shown, 0.0)
+    put(mut out, g.scale(), origin.x, origin.y, 0.0)
+    put(mut out, if g.calm { 100.0 } else { (now - g.opened) / 1000.0 }, under, s.paths, 0.0)
+    put(mut out, flower.x, flower.y, std.f64.max(1.0, s.flower.w * 0.62), s.flower_shown)
+    for r in g.ripples { put(mut out, r.x, r.y, (now - r.start) / 1000.0, r.strength) }
+    put(mut out, 0.0, 0.0, 0.0, 0.0)
+    out
+}

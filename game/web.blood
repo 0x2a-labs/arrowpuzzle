@@ -1,0 +1,172 @@
+/// What JavaScript can call. Everything between calls lives in one `Scene`, which
+/// JavaScript holds by a number it cannot look inside.
+namespace arrows
+
+@export("arrows_new")
+pub fn new_scene() -> u64 { std.hot.box_new(Scene.new()) }
+
+fn change(h: u64, f: (mut Scene) -> ()) {
+    let _ = std.hot.try_with_box_mut<Scene, ()>(h, { mut s: Scene => f(mut s) })
+}
+
+fn ask(h: u64, f: Scene -> u32) -> u32 { std.hot.try_with_box<Scene, u32>(h, { s: Scene => f(s) }) ?? 0 }
+
+fn yes(b: bool) -> u32 { if b { 1 } else { 0 } }
+
+@export("arrows_prepare")
+pub fn prepare(h: u64) -> u32 needs { Gl } {
+    let .Some(taken) = std.hot.try_box_take<Scene>(h) else { return 0 }
+    let s = move taken
+    let ready = s.prepare()
+    std.hot.box_put(h, move s)
+    yes(ready)
+}
+
+/// Draws one picture and says whether the next one is wanted soon.
+@export("arrows_frame")
+pub fn frame(h: u64, now: f64) -> u32 needs { Gl } {
+    let .Some(taken) = std.hot.try_box_take<Scene>(h) else { return 0 }
+    let s = move taken
+    let busy = s.frame(now)
+    std.hot.box_put(h, move s)
+    yes(busy)
+}
+
+/// The size of the screen in CSS pixels, and how many real ones each of those has.
+@export("arrows_screen")
+pub fn screen(h: u64, width: f64, height: f64, density: f64) {
+    change(h) { mut s =>
+        s.width = width
+        s.height = height
+        s.density = density
+    }
+}
+
+/// 0: the pane of glass. 1: the board on it. 2: the flower that light gathers around.
+@export("arrows_place")
+pub fn place(h: u64, what: u32, x: f64, y: f64, w: f64, height: f64) {
+    if w <= 0.0 || height <= 0.0 { return }
+    change(h) { mut s =>
+        let r = Rect { x, y, w, h: height }
+        if what == 0 { s.pane = r } else if what == 1 { s.game.box = r } else { s.flower = r }
+    }
+}
+
+/// 0: nothing in particular. 1: the board. 2: a flower.
+@export("arrows_focus")
+pub fn focus(h: u64, on: u32) {
+    change(h) { mut s =>
+        s.focus = if on == 1 { .Board } else if on == 2 { .Flower } else { .Nothing }
+        s.game.stale = true
+    }
+}
+
+@export("arrows_settings")
+pub fn settings(h: u64, evening: u32, lanes: u32, assist: u32, calm: u32) {
+    change(h) { mut s =>
+        s.evening = evening != 0
+        s.lanes = lanes != 0
+        s.game.assist = assist != 0
+        s.game.calm = calm != 0
+    }
+}
+
+/// How the phone leans, or where the mouse is: -1 to 1 both ways.
+@export("arrows_tilt")
+pub fn tilt(h: u64, x: f64, y: f64) {
+    change(h) { mut s => s.tilt = Point { x: std.f64.clamp(x, -1.0, 1.0), y: std.f64.clamp(y, -1.0, 1.0) } }
+}
+
+/// Opens a level and says which new pieces are on it: 1 leaves, 2 key, 4 pairs, 8 big.
+@export("arrows_open")
+pub fn open(h: u64, n: u32, difficulty: u32, removed: [u32], mistakes: u32, now: f64) -> u32 {
+    change(h) { mut s => s.game.open(n.to_u64(), difficulty.to_u64(), removed, mistakes.to_u64(), now) }
+    ask(h) { s =>
+        let level: view Level = s.game.level
+        let pieces: u32 = if level.cols >= 13 { 8 } else { 0 }
+        for leaf in level.leaves { if leaf != BARE { pieces |= 1 } }
+        for arrow in level.arrows {
+            if arrow.key { pieces |= 2 }
+            if arrow.partner != NONE { pieces |= 4 }
+        }
+        pieces
+    }
+}
+
+/// The outcome in the low four bits, and above them how many milliseconds it takes.
+fn packed(t: Tapped) -> u32 {
+    let code: u32 = match t.outcome {
+        .Nothing => 0,
+        .Left => 1,
+        .LocksOpen => 2,
+        .Finished => 3,
+        .InTheWay => 4,
+        .PartnerInTheWay => 5,
+        .Locked => 6,
+        .PartnerLocked => 7,
+    }
+    code | (t.takes.to_u32() << 4)
+}
+
+@export("arrows_tap")
+pub fn tap(h: u64, x: f64, y: f64, now: f64) -> u32 {
+    std.hot.try_with_box_mut<Scene, u32>(h, { mut s: Scene => packed(s.game.tap(Point { x, y }, now)) }) ?? 0
+}
+
+/// Taps an arrow by its number, for tests.
+@export("arrows_send")
+pub fn send(h: u64, id: u32, now: f64) -> u32 {
+    std.hot.try_with_box_mut<Scene, u32>(h, { mut s: Scene => packed(s.game.send(id.to_u64(), now)) }) ?? 0
+}
+
+@export("arrows_celebrate")
+pub fn celebrate(h: u64, now: f64) { change(h) { mut s => s.game.celebrate(now) } }
+
+/// Lets an arrow glow. 0: none can go. 1: one glows. 2: a pair does.
+@export("arrows_hint")
+pub fn hint(h: u64) -> u32 {
+    std.hot.try_with_box_mut<Scene, u32>(h, { mut s: Scene =>
+        match s.game.hint() {
+            .None => 0,
+            .Some(id) => if s.game.level.arrows[id].partner == NONE { 1 } else { 2 },
+        }
+    }) ?? 0
+}
+
+/// Two fingers, or a wheel: `from` moves to `to` and gets `closer` times as large.
+@export("arrows_zoom")
+pub fn zoom(h: u64, from_x: f64, from_y: f64, to_x: f64, to_y: f64, closer: f64) {
+    change(h) { mut s => s.game.zoom(Point { x: from_x, y: from_y }, Point { x: to_x, y: to_y }, closer) }
+}
+
+@export("arrows_whole")
+pub fn whole(h: u64) { change(h) { mut s => s.game.show_whole() } }
+
+@export("arrows_zoomed")
+pub fn zoomed(h: u64) -> u32 { ask(h) { s => yes(s.game.is_zoomed()) } }
+
+@export("arrows_left")
+pub fn left(h: u64) -> u32 { ask(h) { s => s.game.left.to_u32() } }
+
+@export("arrows_total")
+pub fn total(h: u64) -> u32 { ask(h) { s => s.game.present.len().to_u32() } }
+
+@export("arrows_mistakes")
+pub fn mistakes(h: u64) -> u32 { ask(h) { s => s.game.mistakes.to_u32() } }
+
+/// 1 when this arrow has left the board.
+@export("arrows_gone")
+pub fn gone(h: u64, id: u32) -> u32 {
+    ask(h) { s => yes(id.to_u64() < s.game.present.len() && !s.game.present[id.to_u64()]) }
+}
+
+/// Writes level `n` as JSON into `out` and says how long it is, for tests.
+@export("arrows_describe")
+pub fn describe_export(n: u32, difficulty: u32, mut out: [u8]) -> u32 {
+    let text = std.bytes.Bytes.new()
+    describe(create_level(n.to_u64(), difficulty.to_u64()), mut text)
+    let bytes = text.view_of()
+    let count = std.num.min(bytes.len(), out.len())
+    for i in 0..count { out[i] = bytes[i] }
+    bytes.len().to_u32()
+}

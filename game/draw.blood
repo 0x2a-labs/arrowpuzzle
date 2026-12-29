@@ -1,0 +1,207 @@
+/// Turns the board into triangles. There are two kinds of shape: ribbons, which
+/// follow an arrow's line, and stamps, which are small squares with a drawing on
+/// them. Every corner is four groups of four numbers, so both are sent the same way.
+namespace arrows
+
+/// Numbers per corner.
+pub const STRIDE: u64 = 16
+
+/// Ribbons.
+const BODY: f64 = 0.0
+const DOTTED: f64 = 1.0
+const THREAD: f64 = 2.0
+
+/// Stamps.
+const TIP: f64 = 0.0
+const DOT: f64 = 1.0
+const LEAF: f64 = 2.0
+const KEY: f64 = 3.0
+const LOCK: f64 = 4.0
+const TIE: f64 = 5.0
+const MOTE: f64 = 6.0
+
+/// How a shape looks, apart from where it is.
+@derive(Copy)
+struct Ink { hue: f64, glow: f64 = 0.0, alpha: f64 = 1.0, grey: f64 = 0.0, seed: f64 = 0.0 }
+
+pub struct Shapes {
+    pub ground: Vec<f32>
+    pub lanes: Vec<f32>
+    pub bodies: Vec<f32>
+    pub tips: Vec<f32>
+    pub threads: Vec<f32>
+    pub badges: Vec<f32>
+    pub motes: Vec<f32>
+}
+
+pub fn Shapes.new() -> Shapes {
+    Shapes { ground: [], lanes: [], bodies: [], tips: [], threads: [], badges: [], motes: [] }
+}
+
+fn put(mut mesh: Vec<f32>, a: f64, b: f64, c: f64, d: f64) {
+    mesh.push(a.to_f32())
+    mesh.push(b.to_f32())
+    mesh.push(c.to_f32())
+    mesh.push(d.to_f32())
+}
+
+/// One step of a ribbon: a point on the line, which end it is, and how far along.
+@derive(Copy)
+struct Rung { k: Knot, end: f64, along: f64 }
+
+struct Ribbon { style: f64, length: f64, ink: Ink }
+
+fn corner(mut mesh: Vec<f32>, r: Rung, side: f64, look: Ribbon) {
+    put(mut mesh, r.k.x, r.k.y, r.k.tx, r.k.ty)
+    put(mut mesh, side, r.end, r.along, look.length)
+    put(mut mesh, look.ink.hue, look.ink.glow, look.ink.alpha, look.ink.grey)
+    put(mut mesh, look.style, look.ink.seed, 0.0, 0.0)
+}
+
+fn rung_to_rung(mut mesh: Vec<f32>, a: Rung, b: Rung, look: Ribbon) {
+    corner(mut mesh, a, -1.0, look)
+    corner(mut mesh, a, 1.0, look)
+    corner(mut mesh, b, -1.0, look)
+    corner(mut mesh, b, -1.0, look)
+    corner(mut mesh, a, 1.0, look)
+    corner(mut mesh, b, 1.0, look)
+}
+
+/// The stretch of a line between `from` and `to`, with room for a round end.
+fn ribbon(mut mesh: Vec<f32>, track: Track, from: f64, to: f64, style: f64, ink: Ink) {
+    let look = Ribbon { style, length: to - from, ink }
+    let tail = track.at(from)
+    let last = Rung { k: tail, end: 0.0, along: 0.0 }
+    rung_to_rung(mut mesh, Rung { k: tail, end: -1.0, along: 0.0 }, last, look)
+    for k in track.knots {
+        if k.s <= from || k.s >= to { continue }
+        let next = Rung { k, end: 0.0, along: k.s - from }
+        rung_to_rung(mut mesh, last, next, look)
+        last = next
+    }
+    let head = Rung { k: track.at(to), end: 0.0, along: to - from }
+    rung_to_rung(mut mesh, last, head, look)
+    rung_to_rung(mut mesh, head, Rung { end: 1.0, ..head }, look)
+}
+
+const XS: [f64; 6] = [-1.0, 1.0, -1.0, -1.0, 1.0, 1.0]
+const YS: [f64; 6] = [-1.0, -1.0, 1.0, 1.0, -1.0, 1.0]
+
+/// A square of `size` units either side of `at`, turned to face along `t`.
+fn stamp(mut mesh: Vec<f32>, at: Point, t: Point, size: f64, kind: f64, ink: Ink) {
+    for i in 0..6u64 {
+        put(mut mesh, at.x, at.y, t.x, t.y)
+        put(mut mesh, XS[i] * size, YS[i] * size, size, 0.0)
+        put(mut mesh, ink.hue, ink.glow, ink.alpha, ink.grey)
+        put(mut mesh, kind, ink.seed, 0.0, 0.0)
+    }
+}
+
+const SQRT_HALF: f64 = 0.7071067811865476
+const FLAT: Point = Point { x: 1.0, y: 0.0 }
+
+fn Game.pose_of(g: Game, id: u64, now: f64) -> Pose {
+    for m in g.moves { if m.id == id { return m.pose(now) } }
+    Pose {}
+}
+
+fn Game.is_moving(g: Game, id: u64) -> bool {
+    for m in g.moves { if m.id == id { return true } }
+    false
+}
+
+fn Game.ink_of(g: Game, id: u64, pose: Pose, now: f64) -> Ink {
+    // An arrow that was run into dims for a moment.
+    let since = (now - g.bumped[id]) / 500.0
+    let dip = if since > 0.0 && since < 1.0 { 0.6 * std.f64.sin(since * std.f64.PI) } else { 0.0 }
+    Ink {
+        hue: g.level.arrows[id].colour.to_f64(),
+        glow: if g.hinted[id] { 1.0 } else { 0.0 },
+        alpha: pose.alpha * (1.0 - dip),
+        grey: g.grey[id],
+        seed: id.to_f64(),
+    }
+}
+
+/// Makes every shape on the board again.
+pub fn Game.draw(g: Game, mut out: Shapes, now: f64) {
+    out.ground.clear()
+    out.lanes.clear()
+    out.bodies.clear()
+    out.tips.clear()
+    out.threads.clear()
+    out.badges.clear()
+    out.motes.clear()
+
+    for c in 0..g.level.mask.len() {
+        let at = centre(c, g.level.cols)
+        let leaf = g.level.leaves[c]
+        if leaf != BARE {
+            let lean = if leaf == RISING { -SQRT_HALF } else { SQRT_HALF }
+            stamp(mut out.ground, at, Point { x: SQRT_HALF, y: lean }, 8.0, LEAF, Ink { hue: 4.0, seed: c.to_f64() })
+        } else if g.level.mask[c] && !g.is_covered(c) {
+            stamp(mut out.ground, at, FLAT, 2.2, DOT, Ink { hue: (c % 6).to_f64(), seed: c.to_f64() })
+        }
+    }
+    for id in 0..g.present.len() {
+        if !g.present[id] && !g.is_moving(id) { continue }
+        let pose = g.pose_of(id, now)
+        let ink = g.ink_of(id, pose, now)
+        let track: view Track = g.tracks[id]
+        ribbon(mut out.bodies, track, pose.at, pose.at + track.length, BODY, ink)
+        let nose = track.at(pose.at + track.length)
+        stamp(mut out.tips, Point { x: nose.x, y: nose.y }, Point { x: nose.tx, y: nose.ty }, 11.0, TIP, ink)
+        g.draw_badge(id, track.at(pose.at + track.badge), ink, mut out)
+        if g.present[id] {
+            let lane = g.level.arrows[id].lane.len().to_f64() * CELL
+            if lane > 0.0 {
+                ribbon(mut out.lanes, track, track.length + 7.0, track.length + lane + CELL / 2.0, DOTTED, ink)
+            }
+            let partner = g.level.arrows[id].partner
+            if partner != NONE && partner > id { g.draw_thread(id, partner, mut out) }
+        }
+    }
+    for m in g.motes {
+        let t = (now - m.start) / m.takes
+        if t < 0.0 || t > 1.0 { continue }
+        let drift = t * m.takes / 1000.0
+        let at = Point { x: m.x + m.vx * drift, y: m.y + m.vy * drift }
+        let alpha = std.f64.min(1.0, t * 8.0) * (1.0 - t) * (1.0 - t)
+        stamp(mut out.motes, at, FLAT, m.size * 4.0, MOTE, Ink { hue: m.colour.to_f64(), alpha, seed: m.start })
+    }
+}
+
+fn Game.is_covered(g: Game, c: u64) -> bool {
+    let id = g.level.owner[c]
+    id != NONE && g.present[id]
+}
+
+fn Game.draw_badge(g: Game, id: u64, k: Knot, ink: Ink, mut out: Shapes) {
+    let arrow: view Arrow = g.level.arrows[id]
+    let at = Point { x: k.x, y: k.y }
+    if arrow.key {
+        stamp(mut out.badges, at, FLAT, 7.0, KEY, ink)
+    } else if arrow.partner != NONE {
+        stamp(mut out.badges, at, FLAT, 7.0, TIE, ink)
+    } else if arrow.lock != NONE && g.grey[id] > 0.0 {
+        // The lock melts away as the colour comes back.
+        stamp(mut out.badges, at, FLAT, 7.0, LOCK, Ink { alpha: ink.alpha * g.grey[id], ..ink })
+    }
+}
+
+/// The jasmine thread between two arrows that leave together.
+fn Game.draw_thread(g: Game, a: u64, b: u64, mut out: Shapes) {
+    let p = g.tracks[a].at(g.tracks[a].badge)
+    let q = g.tracks[b].at(g.tracks[b].badge)
+    let mid = Point { x: (p.x + q.x) / 2.0 + (q.y - p.y) * 0.12, y: (p.y + q.y) / 2.0 + (p.x - q.x) * 0.12 }
+    let thread = Track { knots: [], length: 0.0, badge: 0.0 }
+    for i in 0..=12u64 {
+        let t = i.to_f64() / 12.0
+        let u = 1.0 - t
+        let at = Point { x: u * u * p.x + 2.0 * u * t * mid.x + t * t * q.x, y: u * u * p.y + 2.0 * u * t * mid.y + t * t * q.y }
+        let ahead = Point { x: at.x + u * (mid.x - p.x) + t * (q.x - mid.x), y: at.y + u * (mid.y - p.y) + t * (q.y - mid.y) }
+        thread.reach(at, towards(at, ahead))
+    }
+    let length = thread.knots[12].s
+    ribbon(mut out.threads, thread, 0.0, length, THREAD, Ink { hue: 0.0 })
+}

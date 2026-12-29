@@ -1,0 +1,473 @@
+/// What everything looks like. These programs run on the phone's graphics chip.
+///
+/// The colours come from the physics of a soap bubble. Light bounces off the front
+/// and the back of a very thin film, and the two reflections cancel some colours
+/// and strengthen others. Which ones depends on how thick the film is and on the
+/// angle you look from, so the colours run as the film flows or the phone tilts.
+namespace arrows
+
+/// Shared by every program. `U` is filled in by `Scene.uniforms`.
+pub const COMMON: str = """
+#version 300 es
+precision highp float;
+precision highp int;
+uniform vec4 U[16];
+#define RES U[0].xy
+#define TIME U[0].z
+#define DPR U[0].w
+#define TILT U[1].xy
+#define EVENING U[1].z
+#define PANEL U[2]
+#define ROUND U[3].x
+#define ZOOMED U[3].y
+#define BOARD U[3].z
+#define BLOOM U[3].w
+#define VIEW U[4]
+#define AGE U[5].x
+#define UNDER U[5].y
+#define LANES U[5].z
+#define FLOWER U[6]
+#define RIPPLE(i) U[7 + i]
+
+// Colours of a film `nm` thick, seen at an angle with cosine `c`.
+vec3 film(float c, float nm) {
+  float inside = sqrt(1.0 - (1.0 - c * c) / 1.77);
+  return 0.5 - 0.5 * cos(12.566 * 1.33 * nm * inside / vec3(650.0, 545.0, 445.0));
+}
+
+float box(vec2 p, vec2 size, float r) {
+  vec2 q = abs(p) - size + r;
+  return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r;
+}
+"""
+
+/// One big triangle that covers the screen.
+pub const COVER_VS: str = """
+out vec2 px;
+void main() {
+  vec2 p = vec2(gl_VertexID == 1 ? 3.0 : -1.0, gl_VertexID == 2 ? 3.0 : -1.0);
+  px = (p * vec2(0.5, -0.5) + 0.5) * RES;
+  gl_Position = vec4(p, 0.0, 1.0);
+}
+"""
+
+/// The silk behind everything, drawn small because it is soft anyway.
+pub const SILK_FS: str = """
+in vec2 px;
+out vec4 color;
+
+// Rings that run outwards from where something happened.
+float rings(vec2 p) {
+  float h = 0.0;
+  for (int i = 0; i < 8; i++) {
+    vec4 r = RIPPLE(i);
+    if (r.z < 0.0 || r.z > 2.6) continue;
+    float far = distance(p, r.xy) - r.z * 260.0;
+    h += r.w * sin(far * 0.075) * exp(-far * far / 2600.0) * exp(-r.z * 1.7);
+  }
+  return h;
+}
+
+// Petals of light that open around a flower.
+float petals(vec2 p) {
+  vec2 q = (p - FLOWER.xy) / FLOWER.z;
+  float r = length(q);
+  float a = atan(q.y, q.x);
+  float turn = TIME * 0.05;
+  float h = cos(a * 8.0 + turn * 8.0 + sin(r * 3.2 - TIME * 0.35) * 1.6) * smoothstep(0.1, 0.9, r);
+  h += 0.6 * cos(a * 13.0 - turn * 9.0 - r * 2.4);
+  return (h + 1.6 * cos(r * 5.0 - TIME * 0.5)) * exp(-r * r * 0.42) * FLOWER.w;
+}
+
+float folds(vec2 px) {
+  vec2 p = (px - RES * 0.5) / 260.0;
+  float t = TIME * 0.085;
+  p += 0.35 * vec2(sin(t * 0.7), cos(t * 0.9));
+  float turn = 1.0;
+  for (int i = 1; i < 6; i++) {
+    float k = float(i);
+    p.x += 0.62 / k * sin(k * 1.35 * p.y + t * 1.3 + turn);
+    p.y += 0.62 / k * cos(k * 1.25 * p.x - t + turn * 1.7);
+    turn += 1.31;
+  }
+  return 0.5 * sin(p.x * 1.7 + t) + 0.5 * cos(p.y * 1.9 - t * 0.8);
+}
+
+float height(vec2 p) { return folds(p) + 0.5 * petals(p) + 0.6 * rings(p); }
+
+void main() {
+  float h = height(px);
+  vec2 slope = vec2(height(px + vec2(2.0, 0.0)) - h, height(px + vec2(0.0, 2.0)) - h) * 0.5;
+  vec3 n = normalize(vec3(-slope * 105.0, 1.0));
+  vec3 v = normalize(vec3(TILT * 0.55, 1.0));
+  float c = clamp(dot(n, v), 0.0, 1.0);
+  float edge = 1.0 - c;
+  // A bubble's greens are fierce, so they are softened towards rose and violet.
+  vec3 sheen = film(c, 415.0 + 215.0 * h + 70.0 * TILT.x + 50.0 * sin(TIME * 0.11 + px.x * 0.004));
+  sheen = mix(vec3(dot(sheen, vec3(0.33))), sheen, 0.80) * vec3(1.06, 0.80, 1.16) + vec3(0.03, 0.0, 0.05);
+  float light = pow(clamp(dot(n, normalize(vec3(-0.45, -0.65, 0.75) + vec3(TILT, 0.0) * 0.5)), 0.0, 1.0), 2.0);
+  float gleam = pow(clamp(dot(n, normalize(vec3(-0.35 + TILT.x, -0.5 + TILT.y, 1.2))), 0.0, 1.0), 42.0);
+
+  // The film shows up most on the slopes of a fold, over a deep violet and teal.
+  vec3 deep = mix(vec3(0.030, 0.022, 0.085), vec3(0.010, 0.060, 0.095), 0.5 + 0.5 * sin(h * 2.2 + px.y * 0.004));
+  vec3 night = deep + sheen * sheen * (0.20 + 0.95 * smoothstep(0.0, 0.38, edge)) * (0.35 + 0.65 * light);
+  night += gleam * mix(vec3(0.20, 0.18, 0.34), sheen, 0.6) * 0.50;
+  vec3 pearl = mix(vec3(0.975, 0.965, 0.985), 0.77 + 0.27 * sheen, 0.50 + 0.45 * smoothstep(0.0, 0.5, edge));
+  pearl *= 0.93 + 0.09 * light;
+  pearl += gleam * 0.08;
+  color = vec4(mix(pearl, night, EVENING), 1.0);
+}
+"""
+
+/// Puts the silk on the screen, with the board as a calm pane of glass over it.
+pub const GLASS_FS: str = """
+in vec2 px;
+out vec4 color;
+uniform sampler2D silk;
+uniform sampler2D glow;
+
+void main() {
+  vec2 at = px - PANEL.xy;
+  float d = box(at, PANEL.zw, ROUND);
+  // Glass bends what is behind it, most of all near its edge.
+  float bend = BOARD * smoothstep(-26.0, 0.0, d) * step(d, 0.0);
+  vec2 from = px - normalize(at + 0.001) * bend * 20.0;
+  vec3 back = texture(silk, vec2(from.x, RES.y - from.y) / RES).rgb;
+
+  float inside = BOARD * smoothstep(0.7, -0.7, d);
+  vec3 calm = mix(mix(back, vec3(0.985, 0.985, 0.995), 0.66), back * 0.40 + vec3(0.006, 0.007, 0.022), EVENING);
+  vec3 c = mix(back, calm, inside);
+
+  float turn = atan(at.y, at.x);
+  vec3 rim = film(0.75, 420.0 + 130.0 * sin(turn * 2.0 + TIME * 0.3) + 120.0 * TILT.x);
+  float line = exp(-abs(d + 1.0) * 1.1) + 0.22 * exp(-abs(d + 1.0) * 0.16) * step(d, 0.0);
+  c += BOARD * line * rim * mix(-0.16, 0.62, EVENING);
+  vec4 under = texture(glow, vec2(px.x, RES.y - px.y) / RES) * BOARD;
+  c = c * (1.0 - under.a) + under.rgb;
+
+  // A little noise, so that slow gradients do not show steps.
+  uvec2 q = uvec2(gl_FragCoord.xy);
+  uint s = (q.x * 1597334673u) ^ (q.y * 3812015801u);
+  s = (s ^ (s >> 15)) * 2246822519u;
+  c += (float(s >> 16) / 65535.0 - 0.5) / 160.0;
+  color = vec4(c, 1.0);
+}
+"""
+
+/// Glass and light for everything on the board.
+pub const GLAZE: str = """
+uniform sampler2D silk;
+out vec4 color;
+
+vec3 tint(float hue) {
+  int i = int(hue + 0.5);
+  vec3 day[6] = vec3[6](
+    vec3(0.05, 0.42, 0.86), vec3(0.88, 0.12, 0.44), vec3(0.47, 0.25, 0.90),
+    vec3(0.92, 0.40, 0.03), vec3(0.03, 0.58, 0.33), vec3(0.22, 0.31, 0.46));
+  vec3 night[6] = vec3[6](
+    vec3(0.16, 0.58, 1.00), vec3(1.00, 0.28, 0.58), vec3(0.60, 0.40, 1.00),
+    vec3(1.00, 0.55, 0.16), vec3(0.20, 0.86, 0.50), vec3(0.72, 0.82, 0.96));
+  return mix(day[i], night[i], EVENING);
+}
+
+// Fades what would lie outside the pane when the board is zoomed in.
+float pane(vec2 px) { return mix(1.0, smoothstep(0.5, -1.5, box(px - PANEL.xy, PANEL.zw, ROUND)), ZOOMED); }
+
+// Light on glass whose surface faces `n`. `p` is where on the board it is.
+vec3 glaze(vec3 base, vec3 n, vec2 p, vec2 px, float seed, float grey) {
+  vec3 v = normalize(vec3(TILT * 0.7, 1.0));
+  float c = clamp(dot(n, v), 0.0, 1.0);
+  float rim = pow(1.0 - c, 1.4);
+  float flow = sin(p.x * 0.085 + TIME * 0.42 + seed) + sin(p.y * 0.073 - TIME * 0.35) + sin((p.x + p.y) * 0.045 + TIME * 0.21);
+  vec3 sheen = film(c, 390.0 + 62.0 * flow + 90.0 * (TILT.x + TILT.y));
+  vec3 l = normalize(vec3(-0.45 + TILT.x * 0.8, -0.72 + TILT.y * 0.8, 0.85));
+  float lit = 0.5 + 0.5 * dot(n, l);
+  vec3 behind = texture(silk, vec2(px.x + n.x * 34.0, RES.y - px.y - n.y * 34.0) / RES).rgb;
+
+  // The colour of the arrow stays clear in the middle, and the film plays on its sides.
+  vec3 glass = base * (0.42 + 0.85 * lit * lit) + behind * mix(0.05, 0.35, EVENING);
+  vec3 hued = mix(sheen, sheen * (0.35 + base * 1.3), 0.45);
+  vec3 col = mix(glass, hued * mix(0.95, 1.25, EVENING), clamp(0.20 + 0.72 * rim, 0.0, 0.86) * (1.0 - 0.75 * grey));
+  col += rim * sheen * 0.30 * EVENING * (1.0 - grey);
+
+  // A window reflected in the glass, and one bright point.
+  float window = smoothstep(0.30, 0.44, -n.y) * smoothstep(0.80, 0.62, -n.y);
+  col += window * mix(vec3(0.34), 0.25 + 0.45 * sheen, 0.6) * (0.75 + 0.25 * sin(p.x * 0.12 + p.y * 0.1 - TIME * 0.9 + seed));
+  col += pow(clamp(dot(n, normalize(l + v)), 0.0, 1.0), 70.0) * 0.7;
+  return col;
+}
+
+vec3 greyed(vec3 base, float grey) { return mix(base, mix(vec3(0.44, 0.50, 0.53), vec3(0.34, 0.39, 0.45), EVENING), grey); }
+
+float breathe() { return 0.62 + 0.38 * sin(TIME * 3.4); }
+
+// Pieces appear one after the other, from the middle of the board outwards.
+float grown(vec2 centre) {
+  float wait = distance(centre * VIEW.x + VIEW.yz, PANEL.xy) / 900.0;
+  float t = clamp((AGE - wait) / 0.55, 0.0, 1.0);
+  return 1.0 - pow(1.0 - t, 3.0);
+}
+"""
+
+pub const RIBBON_VS: str = """
+layout(location = 0) in vec4 a0; // where, and which way the line runs
+layout(location = 1) in vec4 a1; // side, end, along, length
+layout(location = 2) in vec4 a2; // hue, glow, alpha, grey
+layout(location = 3) in vec4 a3; // style, seed
+out vec2 px;
+out vec2 at;
+out vec4 line; // across, along, length
+flat out vec4 ink;
+flat out vec4 kind;
+out vec2 dir;
+void main() {
+  float style = a3.x;
+  float wide = style > 0.5 ? 1.6 : (UNDER > 0.5 ? 8.0 : 2.8);
+  vec2 t = a0.zw;
+  vec2 side = vec2(-t.y, t.x);
+  at = a0.xy + side * a1.x * wide + t * a1.y * wide;
+  line = vec4(a1.x * wide, a1.z + a1.y * wide, a1.w, 0.0);
+  dir = t;
+  ink = a2;
+  kind = a3;
+  px = at * VIEW.x + VIEW.yz;
+  gl_Position = vec4((px / RES * 2.0 - 1.0) * vec2(1.0, -1.0), 0.0, 1.0);
+}
+"""
+
+pub const RIBBON_FS: str = """
+in vec2 px;
+in vec2 at;
+in vec4 line;
+flat in vec4 ink;
+flat in vec4 kind;
+in vec2 dir;
+
+void main() {
+  float shown = grown(at);
+  float alpha = ink.z * pane(px) * min(1.0, shown * 3.0);
+  float soft = 0.75 / (VIEW.x * DPR);
+  vec2 t = normalize(dir);
+  vec2 side = vec2(-t.y, t.x);
+  vec3 base = greyed(tint(ink.x), ink.w);
+
+  if (kind.x > 0.5) {
+    // Dots along a line: the way out, or the jasmine thread.
+    bool thread = kind.x > 1.5;
+    float gap = thread ? 2.3 : 4.0;
+    float s = mod(line.y - (thread ? 0.0 : TIME * 3.0), gap) - gap * 0.5;
+    float r = thread ? 0.85 : 0.75;
+    if (line.y < 0.0 || line.y > line.z) discard;
+    float a = smoothstep(soft, -soft, length(vec2(s, line.x)) - r);
+    vec3 c = thread ? mix(vec3(0.98, 0.97, 0.88), film(0.8, 420.0 + line.y * 9.0 + TIME * 30.0), 0.22) : mix(base, film(0.8, 300.0 + line.y * 4.0 - TIME * 40.0), 0.35);
+    if (thread) c = mix(vec3(0.30, 0.22, 0.46), c, EVENING);
+    a *= alpha * (thread ? 1.0 : 0.85 * LANES * smoothstep(0.0, 6.0, line.z - line.y));
+    color = vec4(c * a, a);
+    return;
+  }
+
+  vec2 q = vec2(line.y < 0.0 ? line.y : max(0.0, line.y - line.z), line.x);
+  float r = 2.05 * shown;
+  float far = length(q);
+  if (UNDER > 0.5) {
+    // Shadow, coloured light spilling onto the glass, and the glow of a hint.
+    float fall = max(0.0, far - r * 0.5);
+    float shade = exp(-fall * fall * 0.16) * mix(0.20, 0.55, EVENING) * alpha;
+    vec3 spill = base * exp(-fall * 0.62) * mix(0.10, 0.34, EVENING) * (1.0 - ink.w * 0.8);
+    vec3 warm = mix(vec3(1.0, 0.70, 0.12), film(0.9, 380.0 + line.y * 5.0 + TIME * 60.0), 0.30);
+    float glow = ink.y * breathe() * smoothstep(8.0, 1.5, far);
+    color = vec4(spill * alpha + warm * glow, shade * mix(0.6, 1.0, EVENING) * (1.0 - glow) + glow * mix(0.9, 0.2, EVENING));
+    return;
+  }
+  float a = smoothstep(soft, -soft, far - r) * alpha;
+  if (a < 0.003) discard;
+  vec2 lean = (q.x * t + q.y * side) / max(r, 0.001);
+  vec3 n = vec3(lean, sqrt(max(0.0, 1.0 - dot(lean, lean))));
+  vec3 c = glaze(base, n, at, px, kind.y, ink.w);
+  c += ink.y * breathe() * vec3(0.42, 0.28, 0.05);
+  color = vec4(c * a, a);
+}
+"""
+
+pub const STAMP_VS: str = """
+layout(location = 0) in vec4 a0; // centre, and which way it faces
+layout(location = 1) in vec4 a1; // corner, size
+layout(location = 2) in vec4 a2; // hue, glow, alpha, grey
+layout(location = 3) in vec4 a3; // kind, seed
+out vec2 px;
+out vec2 p;
+out vec2 at;
+flat out vec2 dir;
+flat out vec2 middle;
+flat out vec4 ink;
+flat out vec4 kind;
+void main() {
+  p = a1.xy;
+  dir = a0.zw;
+  middle = a0.xy;
+  at = a0.xy + dir * p.x + vec2(-dir.y, dir.x) * p.y;
+  ink = a2;
+  kind = a3;
+  px = at * VIEW.x + VIEW.yz;
+  gl_Position = vec4((px / RES * 2.0 - 1.0) * vec2(1.0, -1.0), 0.0, 1.0);
+}
+"""
+
+pub const STAMP_FS: str = """
+in vec2 px;
+in vec2 p;
+in vec2 at;
+flat in vec2 dir;
+flat in vec2 middle;
+flat in vec4 ink;
+flat in vec4 kind;
+
+// An arrow head pointing along x, with round corners.
+float head(vec2 p) {
+  p.y = abs(p.y);
+  vec2 a = vec2(4.3, 0.0), b = vec2(-1.7, 3.5);
+  vec2 e = b - a, w = p - a;
+  float along = clamp(dot(w, e) / dot(e, e), 0.0, 1.0);
+  float d1 = length(w - e * along);
+  float d2 = length(p - vec2(-1.7, clamp(p.y, 0.0, 3.5)));
+  float s = max(dot(w, normalize(vec2(3.5, 6.0))), -1.7 - p.x);
+  return (s < 0.0 ? -min(d1, d2) : min(d1, d2)) - 1.0;
+}
+
+// Which way its surface falls. The three sides are blended, so there are no creases.
+vec2 headSlope(vec2 p) {
+  vec2 up = normalize(vec2(3.5, 6.0));
+  vec3 inside = vec3(-dot(p - vec2(4.3, 0.0), up), -dot(p - vec2(4.3, 0.0), up * vec2(1.0, -1.0)), p.x + 1.7);
+  vec3 w = exp(-inside * 1.5);
+  w /= w.x + w.y + w.z;
+  return up * w.x + up * vec2(1.0, -1.0) * w.y - vec2(1.0, 0.0) * w.z;
+}
+
+// A leaf: where two circles overlap.
+float leaf(vec2 p) {
+  p = abs(p);
+  const float r = 8.3, d = 6.0, b = 5.735;
+  return (p.x - b) * d > p.y * b ? length(p - vec2(b, 0.0)) : length(p + vec2(0.0, d)) - r;
+}
+
+float segment(vec2 p, vec2 a, vec2 b) {
+  vec2 w = p - a, e = b - a;
+  return length(w - e * clamp(dot(w, e) / dot(e, e), 0.0, 1.0));
+}
+
+vec3 facing(float d, vec2 slope, float round) {
+  float rise = clamp(1.0 + d / round, 0.0, 1.0);
+  vec2 lean = slope * rise;
+  return vec3(lean, sqrt(max(0.0, 1.0 - dot(lean, lean))));
+}
+
+vec2 turned(vec2 v) { return dir * v.x + vec2(-dir.y, dir.x) * v.y; }
+
+void main() {
+  float shown = grown(middle);
+  float alpha = ink.z * pane(px) * min(1.0, shown * 3.0);
+  float soft = 0.75 / (VIEW.x * DPR);
+  float grow = 1.0 / max(shown, 0.02);
+  vec2 q = p * grow;
+  vec3 base = greyed(tint(ink.x), ink.w);
+  int k = int(kind.x + 0.5);
+
+  if (k == 6) {
+    float r = length(p) / ink.z;
+    float spark = exp(-dot(p, p) * 2.2) + 0.25 * exp(-dot(p, p) * 0.45);
+    vec3 c = mix(base, film(0.85, 340.0 + 160.0 * fract(kind.y * 0.37) + TIME * 70.0), 0.55) + 0.25;
+    float a = spark * ink.z * pane(px);
+    color = vec4(c * a * mix(0.9, 1.3, EVENING), a * mix(0.9, 0.0, EVENING));
+    return;
+  }
+
+  if (k == 1) {
+    // A seed pearl where a cell is empty.
+    float d = length(q) - 0.95;
+    vec2 lean = q / 0.95;
+    vec3 n = vec3(lean, sqrt(max(0.0, 1.0 - dot(lean, lean))));
+    vec3 c = mix(vec3(0.62, 0.66, 0.70), vec3(0.20, 0.23, 0.32), EVENING);
+    c = mix(c, film(n.z, 360.0 + 70.0 * sin(at.x * 0.06 + at.y * 0.05 + TIME * 0.5)), 0.42) * mix(1.0, 0.8, EVENING);
+    float a = smoothstep(soft, -soft, d) * alpha * mix(0.62, 0.8, EVENING);
+    color = vec4(c * a, a);
+    return;
+  }
+
+  if (k == 0) {
+    float d = head(q);
+    if (UNDER > 0.5) {
+      float fall = max(0.0, d + 0.6);
+      float shade = exp(-fall * fall * 0.16) * mix(0.20, 0.55, EVENING) * alpha;
+      vec3 warm = mix(vec3(1.0, 0.70, 0.12), film(0.9, 400.0 + TIME * 60.0), 0.30);
+      float glow = ink.y * breathe() * smoothstep(5.5, 0.0, d);
+      vec3 spill = base * exp(-fall * 0.62) * mix(0.10, 0.34, EVENING) * (1.0 - ink.w * 0.8);
+      float fade = smoothstep(11.0, 8.0, max(abs(p.x), abs(p.y)));
+      color = vec4(spill * alpha + warm * glow, shade * mix(0.6, 1.0, EVENING) * (1.0 - glow) + glow * mix(0.9, 0.2, EVENING)) * fade;
+      return;
+    }
+    float a = smoothstep(soft, -soft, d) * alpha;
+    if (a < 0.003) discard;
+    vec3 n = facing(d, turned(headSlope(q)), 2.9);
+    vec3 c = glaze(base, n, at, px, kind.y, ink.w);
+    c += ink.y * breathe() * vec3(0.42, 0.28, 0.05);
+    color = vec4(c * a, a);
+    return;
+  }
+
+  if (k == 2) {
+    // A mango leaf, with the shine of a beetle's wing.
+    float d = leaf(q);
+    float shade = exp(-max(0.0, d) * max(0.0, d) * 0.5) * 0.35 * alpha;
+    vec2 slope = normalize(vec2(leaf(q + vec2(0.05, 0.0)) - leaf(q - vec2(0.05, 0.0)), leaf(q + vec2(0.0, 0.05)) - leaf(q - vec2(0.0, 0.05))) + 1e-5);
+    vec3 n = facing(d, turned(slope), 2.6);
+    vec3 green = mix(vec3(0.16, 0.50, 0.20), vec3(0.10, 0.46, 0.24), EVENING);
+    vec3 c = mix(glaze(green, n, at, px, 2.0, 0.55), film(n.z, 520.0 + 40.0 * sin(TIME * 0.5 + kind.y)) * vec3(0.5, 1.0, 0.6), 0.22);
+    float vein = abs(mod(q.x + abs(q.y) * 0.9, 1.9) - 0.95);
+    c += (smoothstep(0.32, 0.10, abs(q.y)) * 0.8 + smoothstep(0.20, 0.05, vein) * 0.22) * vec3(0.40, 0.55, 0.30) * step(abs(q.x), 5.0);
+    float a = smoothstep(soft, -soft, d) * alpha;
+    color = vec4(c * a, max(a, shade));
+    return;
+  }
+
+  // Badges: a small cabochon with a sign on it.
+  float d = length(q) - 4.5;
+  float shade = exp(-max(0.0, d) * max(0.0, d) * 0.5) * 0.45 * alpha;
+  vec2 lean = q / 4.5;
+  vec3 dome = normalize(vec3(lean * 0.9, 1.0));
+  vec3 c;
+  float a = smoothstep(soft, -soft, d) * alpha;
+  if (k == 5) {
+    // Jasmine.
+    float turn = atan(q.y, q.x) + 0.3;
+    float r = length(q);
+    float petal = r - (2.7 + 1.25 * abs(cos(turn * 2.5)));
+    c = mix(mix(vec3(1.0), vec3(0.10, 0.12, 0.20), EVENING), base, 0.35);
+    vec3 white = mix(vec3(1.0, 0.995, 0.95), film(0.82, 400.0 + 60.0 * r + 40.0 * sin(turn * 5.0 + TIME)), 0.20);
+    white *= 0.80 + 0.20 * smoothstep(0.0, 2.4, r) * (0.7 + 0.3 * abs(cos(turn * 2.5)));
+    c = mix(c, white, smoothstep(soft, -soft, petal));
+    c = mix(c, vec3(0.98, 0.74, 0.18), smoothstep(soft, -soft, r - 0.85));
+  } else {
+    bool key = k == 3;
+    vec3 metal = key ? vec3(1.0, 0.72, 0.16) : mix(vec3(0.86, 0.89, 0.92), vec3(0.52, 0.58, 0.66), EVENING);
+    c = metal * (0.72 + 0.38 * clamp(dot(dome, normalize(vec3(-0.4, -0.7, 0.8))), 0.0, 1.0));
+    c = mix(c, film(dome.z, 420.0 + 50.0 * sin(TIME * 0.6 + q.x * 0.5)) * metal * 1.3, key ? 0.22 : 0.28);
+    c += pow(clamp(dot(dome, normalize(vec3(-0.35 + TILT.x, -0.5 + TILT.y, 1.0))), 0.0, 1.0), 60.0) * 0.35;
+    float sign;
+    if (key) {
+      sign = abs(length(q + vec2(1.5, 0.0)) - 1.3) - 0.5;
+      sign = min(sign, segment(q, vec2(-0.1, 0.0), vec2(3.0, 0.0)) - 0.5);
+      sign = min(sign, segment(q, vec2(1.6, 0.0), vec2(1.6, 1.4)) - 0.45);
+      sign = min(sign, segment(q, vec2(2.9, 0.0), vec2(2.9, 1.4)) - 0.45);
+    } else {
+      sign = box(q - vec2(0.0, 1.0), vec2(2.1, 1.55), 0.5);
+      float arc = q.y < -1.2 ? abs(length(q + vec2(0.0, 1.2)) - 1.3) : max(abs(abs(q.x) - 1.3), q.y - 0.2);
+      sign = min(sign, arc - 0.42);
+    }
+    vec3 dark = key ? vec3(0.24, 0.13, 0.0) : vec3(0.08, 0.11, 0.16);
+    c = mix(c, dark, smoothstep(soft, -soft, sign));
+  }
+  vec3 edge = k == 5 ? base : film(0.7, 400.0 + 120.0 * sin(atan(q.y, q.x) + TIME * 0.7));
+  c = mix(c, edge, smoothstep(0.75, 0.35, abs(d + 0.35)) * 0.75);
+  color = vec4(c * a, max(a, shade));
+}
+"""

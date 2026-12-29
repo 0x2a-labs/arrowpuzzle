@@ -1,0 +1,10 @@
+/// Gentle Arrows: the board, its rules and everything drawn on screen.
+/// `npm run build` turns this folder into `arrows.wasm`, which `js/board.js` loads.
+Package {
+    name: "arrows"
+    version: "5.0.0"
+    ffi: Ffi {
+        symbols: ["arrows_*", "gl_*"]
+        common: Link { ld_flags: ["--allow-undefined"] }
+    }
+}

@@ -1,1 +1,9 @@
-{"type":"module","private":true,"scripts":{"test":"node test/levels.test.mjs"}}
+{
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "build": "node build.mjs",
+    "start": "python3 -m http.server 8000",
+    "test": "node test/levels.test.mjs"
+  }
+}

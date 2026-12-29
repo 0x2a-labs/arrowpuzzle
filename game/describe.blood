@@ -1,0 +1,39 @@
+/// A board written out as JSON, so that `npm test` can check every one of them.
+namespace arrows
+
+fn push_list(mut out: std.bytes.Bytes, name: str, items: Vec<u64>) {
+    out.push_str("\"$name\":[")
+    for i in 0..items.len() {
+        if i > 0 { out.push_byte(',') }
+        push_id(mut out, items[i])
+    }
+    out.push_byte(']')
+}
+
+fn push_id(mut out: std.bytes.Bytes, id: u64) {
+    if id == NONE { out.push_str("-1") } else { out.push_u64(id) }
+}
+
+pub fn describe(level: Level, mut out: std.bytes.Bytes) {
+    out.push_str("{\"cols\":${level.cols},\"rows\":${level.rows},")
+    push_list(mut out, "mask", [if m { 1u64 } else { 0u64 } for m in level.mask])
+    out.push_byte(',')
+    push_list(mut out, "leaves", [l.to_u64() for l in level.leaves])
+    out.push_byte(',')
+    push_list(mut out, "owner", level.owner)
+    out.push_str(",\"arrows\":[")
+    for i in 0..level.arrows.len() {
+        let arrow: view Arrow = level.arrows[i]
+        if i > 0 { out.push_byte(',') }
+        out.push_byte('{')
+        push_list(mut out, "cells", arrow.cells)
+        out.push_byte(',')
+        push_list(mut out, "lane", arrow.lane)
+        out.push_str(",\"dir\":${arrow.dir},\"colour\":${arrow.colour},\"key\":${arrow.key},\"lock\":")
+        push_id(mut out, arrow.lock)
+        out.push_str(",\"partner\":")
+        push_id(mut out, arrow.partner)
+        out.push_byte('}')
+    }
+    out.push_str("]}")
+}

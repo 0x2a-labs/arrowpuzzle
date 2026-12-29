@@ -1,0 +1,656 @@
+/// Level generator. The same level number always gives the same board, on every
+/// phone, so nothing has to be stored or downloaded and the campaign never ends.
+///
+/// An arrow is a list of cells from tail to head, plus the direction it leaves in.
+/// It can leave when every cell between its head and the board edge is empty.
+/// Removing an arrow can only ever open lanes, never close them, so a board is
+/// solvable exactly when no group of arrows blocks itself in a circle. We check
+/// that before accepting each arrow, which means the player can never get stuck.
+///
+/// The harder settings add three things, and each keeps that promise because it
+/// too can only be opened, never closed:
+///   leaves  lie across a cell and turn any arrow that reaches them
+///   key     one arrow carries it; locked arrows wait until that arrow has left
+///   pairs   two arrows tied together, which leave together when both are clear
+///
+/// Phones hold half-finished boards as a list of the arrows that have left, so a
+/// level number must keep giving the same board. The order in which random numbers
+/// are drawn is part of that: `npm test` compares 4000 boards with fingerprints.
+namespace arrows
+
+/// No arrow, no lock, no partner.
+pub const NONE: u64 = std.u64.MAX
+
+pub const COLOURS: u64 = 6
+
+/// Which way a leaf lies.
+pub const BARE: u8 = 0
+pub const RISING: u8 = 1 // like a slash
+pub const FALLING: u8 = 2 // like a backslash
+
+/// Up, right, down, left.
+pub const DX: [i64; 4] = [0, 1, 0, -1]
+pub const DY: [i64; 4] = [-1, 0, 1, 0]
+
+/// Direction after meeting a leaf.
+const TURN_RISING: [u64; 4] = [1, 0, 3, 2]
+const TURN_FALLING: [u64; 4] = [3, 2, 1, 0]
+
+pub struct Arrow {
+    pub cells: Vec<u64>
+    pub dir: u64
+    pub lane: Vec<u64>
+    pub colour: u64 = 0
+    pub lock: u64 = NONE
+    pub partner: u64 = NONE
+    pub key: bool = false
+}
+
+pub struct Level {
+    pub number: u64
+    pub difficulty: u64
+    pub cols: u64
+    pub rows: u64
+    pub arrows: Vec<Arrow>
+    /// Cells that belong to the board. A cell under a leaf does not.
+    pub mask: Vec<bool>
+    pub leaves: Vec<u8>
+    /// The arrow in each cell, or `NONE`.
+    pub owner: Vec<u64>
+    pub coverage: f64
+    pub open_share: f64
+}
+
+@derive(Copy, Eq)
+pub enum Silhouette { Full, Heart, Diamond, Circle, Flower, Hourglass }
+
+const SILHOUETTES: [Silhouette; 5] = [.Heart, .Diamond, .Circle, .Flower, .Hourglass]
+
+@derive(Copy)
+struct Extras { leaves: bool = false, key: bool = false, pairs: bool = false }
+
+struct Plan {
+    cols: u64
+    rows: u64
+    shape: Silhouette
+    max_length: u64
+    openness: f64 = 0.0
+    tangle: f64 = 0.0
+    /// Share of arrows that can leave at a typical moment. Small boards need more.
+    free: f64 = 0.0
+    extras: Extras = Extras {}
+    locks: u64 = 0
+    pairs: u64 = 0
+}
+
+/// Easy has its own, gentler rules. These are the others. They grow
+/// taller first, because that adds arrows without making them smaller.
+struct Mode {
+    cols: u64
+    start: f64
+    growth: f64
+    breather: f64
+    length: u64
+    tangle: f64
+    free: f64
+    locks: u64
+    pairs: u64
+}
+
+const MEDIUM: Mode = Mode { cols: 11, start: 3.6, growth: 0.9, breather: 0.5, length: 11, tangle: 0.3, free: 0.09, locks: 3, pairs: 2 }
+const HARD: Mode = Mode { cols: 13, start: 4.0, growth: 1.05, breather: 0.7, length: 13, tangle: 0.7, free: 0.065, locks: 4, pairs: 3 }
+const EXPERT: Mode = Mode { cols: 15, start: 5.0, growth: 1.2, breather: 1.0, length: 15, tangle: 1.0, free: 0.0, locks: 6, pairs: 4 }
+
+fn mode_of(difficulty: u64) -> Mode {
+    match difficulty {
+        1 => MEDIUM,
+        2 => HARD,
+        _ => EXPERT,
+    }
+}
+
+fn extras_for(n: u64, difficulty: u64) -> Extras {
+    match difficulty {
+        1 => match n % 4 {
+            0 => Extras {},
+            1 => Extras { leaves: true },
+            2 => Extras { key: true },
+            _ => Extras { pairs: true },
+        },
+        2 => match n % 6 {
+            0 => Extras { leaves: true },
+            1 => Extras { key: true },
+            2 => Extras { pairs: true },
+            3 => Extras { leaves: true, key: true },
+            4 => Extras { key: true, pairs: true },
+            _ => Extras { leaves: true, pairs: true },
+        },
+        _ => match n % 4 {
+            0 => Extras { leaves: true, key: true },
+            1 => Extras { key: true, pairs: true },
+            2 => Extras { leaves: true, pairs: true },
+            _ => Extras { leaves: true, key: true, pairs: true },
+        },
+    }
+}
+
+// --- Random numbers ------------------------------------------------------------
+
+/// Mulberry32, a tiny generator that gives the same numbers everywhere.
+pub struct Rng { a: u32 }
+
+pub fn Rng.new(seed: u64) -> Rng { Rng { a: (seed & 0xffff_ffff).to_u32() } }
+
+@overflow(wrap)
+pub fn Rng.next(mut r: Rng) -> f64 {
+    r.a += 0x6d2b79f5
+    let t = r.a
+    t = (t ^ (t >> 15)) * (t | 1)
+    t = t ^ (t + (t ^ (t >> 7)) * (t | 61))
+    (t ^ (t >> 14)).to_f64() / 4294967296.0
+}
+
+/// A whole number from 0 up to, but not including, `n`.
+fn Rng.below(mut r: Rng, n: u64) -> u64 { (r.next() * n.to_f64()).floor().to_u64() }
+
+@derive(Copy)
+struct Draw { at: f64, item: u64 }
+
+fn shuffled(items: Vec<u64>, mut rng: Rng) -> Vec<u64> {
+    let drawn: Vec<Draw> = []
+    for item in items { drawn.push(Draw { at: rng.next(), item }) }
+    sort_draws(mut drawn)
+    [d.item for d in drawn]
+}
+
+/// Smallest first; equal ones keep their order.
+fn sort_draws(mut drawn: Vec<Draw>) {
+    drawn.sort_by { a, b => if a.at < b.at { .Less } else if a.at > b.at { .Greater } else { .Equal } }
+}
+
+// --- Plans ---------------------------------------------------------------------
+
+fn round_up(x: f64) -> u64 { std.f64.ceil(x).to_u64() }
+fn round(x: f64) -> u64 { (x + 0.5).floor().to_u64() }
+
+/// Picture boards. x and y run from -1 to 1 across the board.
+fn Silhouette.holds(shape: Silhouette, x: f64, y: f64) -> bool {
+    match shape {
+        .Full => true,
+        .Heart => {
+            let px = x * 1.18
+            let py = -y * 1.2 + 0.12
+            let a = px * px + py * py - 1.0
+            a * a * a - px * px * py * py * py <= 0.02
+        }
+        .Diamond => x.abs() + y.abs() <= 1.12,
+        .Circle => x * x + y * y <= 1.08,
+        .Flower => std.f64.hypot(x, y) <= 0.93 + 0.27 * std.f64.cos(4.0 * std.f64.atan2(y, x) + std.f64.PI),
+        .Hourglass => x.abs() <= 0.4 + 0.65 * y.abs(),
+    }
+}
+
+fn plan_for(n: u64, difficulty: u64) -> Plan {
+    if difficulty == 0 { easy_plan(n) } else { harder_plan(n, difficulty) }
+}
+
+fn harder_plan(n: u64, difficulty: u64) -> Plan {
+    let mode = mode_of(difficulty)
+    let rng = Rng.new(n * 6271 + mode.cols)
+    let effective = if n > 100 { 65 + rng.below(45) } else { n }
+    if n > 10 && n % 5 == 3 { effective = round_up(effective.to_f64() * mode.breather) }
+    let cols = std.num.clamp(round(mode.start + mode.growth * effective.to_f64().sqrt()), 4, mode.cols)
+    let rows = round(cols.to_f64() * 1.6)
+    let shape: Silhouette = .Full
+    if n % 5 == 0 {
+        shape = SILHOUETTES[(n / 5 - 1) % 5]
+        cols = std.num.max(8, cols)
+        rows = if shape == .Hourglass { round(cols.to_f64() * 1.4) } else { cols + 2 }
+    }
+    let progress = std.f64.min(1.0, effective.to_f64() / 60.0)
+    Plan {
+        cols, rows, shape,
+        max_length: round(5.0 + (mode.length - 5).to_f64() * progress),
+        tangle: mode.tangle * (0.4 + 0.6 * progress),
+        free: mode.free + 0.15 * (1.0 - progress),
+        extras: if n < 6 { Extras {} } else { extras_for(n, difficulty) },
+        locks: mode.locks,
+        pairs: mode.pairs,
+    }
+}
+
+fn easy_plan(n: u64) -> Plan {
+    let rng = Rng.new(n * 7919 + 17)
+    // Sizes grow gently, then vary within a comfortable range for a phone.
+    let effective = if n > 100 { 60 + rng.below(50) } else { n }
+    // A breather every few levels.
+    if n > 10 && n % 5 == 3 { effective = round_up(effective.to_f64() * 0.4) }
+    let cols = std.num.clamp(round(3.4 + 0.78 * effective.to_f64().sqrt()), 4, 11)
+    let rows = round(cols.to_f64() * 1.35)
+    let shape: Silhouette = .Full
+    if n % 5 == 0 {
+        shape = SILHOUETTES[(n / 5 - 1) % 5]
+        cols = std.num.max(7, cols)
+        rows = match shape {
+            .Hourglass => round(cols.to_f64() * 1.3),
+            .Diamond => cols + 2,
+            _ => cols,
+        }
+    }
+    let progress = std.f64.min(1.0, effective.to_f64() / 90.0)
+    Plan {
+        cols, rows, shape,
+        max_length: round(5.0 + 5.0 * progress),
+        // Share of arrows that can already leave at the start: high is easier.
+        openness: 0.6 - 0.4 * progress,
+    }
+}
+
+// --- One attempt at a board ----------------------------------------------------
+
+@derive(Copy)
+struct Near { cells: [u64; 4], count: u64 }
+
+/// The cells above, right, below and left, where there are any.
+fn near(c: u64, cols: u64, rows: u64) -> Near {
+    let x = c % cols
+    let y = c / cols
+    let out = Near { cells: [0, 0, 0, 0], count: 0 }
+    if y > 0 { out.cells[out.count] = c - cols; out.count += 1 }
+    if x + 1 < cols { out.cells[out.count] = c + 1; out.count += 1 }
+    if y + 1 < rows { out.cells[out.count] = c + cols; out.count += 1 }
+    if x > 0 { out.cells[out.count] = c - 1; out.count += 1 }
+    out
+}
+
+/// Every cell the arrow will cross on its way out, following any leaves.
+fn lane_cells(head: u64, dir: u64, cols: u64, rows: u64, leaves: Vec<u8>) -> Vec<u64> {
+    let lane: Vec<u64> = []
+    let d = dir
+    let x = (head % cols).to_i64() + DX[d]
+    let y = (head / cols).to_i64() + DY[d]
+    while x >= 0 && y >= 0 && x < cols.to_i64() && y < rows.to_i64() {
+        let c = y.to_u64() * cols + x.to_u64()
+        lane.push(c)
+        // Led back to where it began. Its own cell in the lane marks it as stuck.
+        if c == head { break }
+        if leaves[c] == RISING { d = TURN_RISING[d] } else if leaves[c] == FALLING { d = TURN_FALLING[d] }
+        x += DX[d]
+        y += DY[d]
+    }
+    lane
+}
+
+/// The arrow through these cells, which leaves the way its last step points.
+fn pointed(cells: Vec<u64>, cols: u64, rows: u64, leaves: Vec<u8>) -> Arrow {
+    let head = cells[cells.len() - 1]
+    let neck = cells[cells.len() - 2]
+    let dir: u64 = if neck == head + cols { 0 } else if head == neck + 1 { 1 } else if head == neck + cols { 2 } else { 3 }
+    Arrow { cells: cells.clone(), dir, lane: lane_cells(head, dir, cols, rows, leaves) }
+}
+
+struct Attempt {
+    cols: u64
+    rows: u64
+    arrows: Vec<Arrow>
+    mask: Vec<bool>
+    leaves: Vec<u8>
+    owner: Vec<u64>
+}
+
+priv fn is_free(a: Attempt, c: u64) -> bool { a.mask[c] && a.owner[c] == NONE }
+
+/// Would the arrow with this id end up (indirectly) waiting for itself?
+fn waits_for_itself(a: Attempt, id: u64) -> bool {
+    let seen = Vec.filled<bool>(a.arrows.len(), false)
+    let stack: Vec<u64> = [id]
+    while (try stack.pop()).ok() is .Some(next) {
+        for c in a.arrows[next].lane {
+            let other = a.owner[c]
+            if other == id { return true }
+            if other != NONE && !seen[other] {
+                seen[other] = true
+                stack.push(other)
+            }
+        }
+    }
+    false
+}
+
+fn try_place(mut a: Attempt, cells: Vec<u64>) -> bool {
+    let id = a.arrows.len()
+    a.arrows.push(pointed(cells, a.cols, a.rows, a.leaves))
+    for c in cells { a.owner[c] = id }
+    if !waits_for_itself(a, id) { return true }
+    for c in cells { a.owner[c] = NONE }
+    a.arrows.truncate(id)
+    false
+}
+
+fn walk(a: Attempt, start: u64, length: u64, mut rng: Rng) -> Vec<u64> {
+    let cells: Vec<u64> = [start]
+    let current = start
+    while cells.len() < length {
+        // Prefer tight corners so we do not leave little unusable pockets behind.
+        let best = NONE
+        let best_score = std.f64.INFINITY
+        let around = near(current, a.cols, a.rows)
+        for i in 0..around.count {
+            let c = around.cells[i]
+            if !is_free(a, c) || cells.contains(c) { continue }
+            let beyond = near(c, a.cols, a.rows)
+            let exits: u64 = 0
+            for k in 0..beyond.count {
+                if is_free(a, beyond.cells[k]) && !cells.contains(beyond.cells[k]) { exits += 1 }
+            }
+            let score = exits.to_f64() + rng.next() * 2.2
+            if score < best_score {
+                best_score = score
+                best = c
+            }
+        }
+        if best == NONE { break }
+        cells.push(best)
+        current = best
+    }
+    cells
+}
+
+/// Leaves go inside the board, never side by side, so each one is easy to read.
+fn place_leaves(mut a: Attempt, mut rng: Rng) {
+    let inside: u64 = 0
+    for m in a.mask { if m { inside += 1 } }
+    let wanted = std.num.max(2, round(inside.to_f64() / 42.0))
+    let placed: Vec<u64> = []
+    let tries: u64 = 0
+    while tries < 200 && placed.len() < wanted {
+        tries += 1
+        let x = 1 + rng.below(a.cols - 2)
+        let y = 1 + rng.below(a.rows - 2)
+        let c = y * a.cols + x
+        if !a.mask[c] { continue }
+        let crowded = false
+        for p in placed { if steps_between(p, c, a.cols) < 3 { crowded = true } }
+        if crowded { continue }
+        placed.push(c)
+        a.leaves[c] = if rng.next() < 0.5 { RISING } else { FALLING }
+        a.mask[c] = false
+    }
+}
+
+fn steps_between(p: u64, q: u64, cols: u64) -> i64 {
+    ((p % cols).to_i64() - (q % cols).to_i64()).abs() + ((p / cols).to_i64() - (q / cols).to_i64()).abs()
+}
+
+fn attempt(plan: Plan, mut rng: Rng) -> Level {
+    let cols = plan.cols
+    let rows = plan.rows
+    let size = cols * rows
+    let a = Attempt {
+        cols, rows, arrows: [],
+        mask: Vec.filled(size, true),
+        leaves: Vec.filled(size, BARE),
+        owner: Vec.filled(size, NONE),
+    }
+    for i in 0..size {
+        let x = ((i % cols).to_f64() + 0.5) / cols.to_f64() * 2.0 - 1.0
+        let y = ((i / cols).to_f64() + 0.5) / rows.to_f64() * 2.0 - 1.0
+        a.mask[i] = plan.shape.holds(x, y)
+    }
+    if plan.extras.leaves { place_leaves(mut a, mut rng) }
+
+    for pass: u64 in 0..4 {
+        let shortest: u64 = if pass < 2 { 3 } else { 2 }
+        let order: Vec<u64> = []
+        for c in 0..size { if is_free(a, c) { order.push(c) } }
+        for cell in shuffled(order, mut rng) {
+            let tries: u64 = 0
+            while tries < 4 && is_free(a, cell) {
+                tries += 1
+                let length = shortest + rng.below(plan.max_length - shortest + 1)
+                let cells = walk(a, cell, length, mut rng)
+                if cells.len() < shortest { break }
+                if plan.tangle > 0.0 && rng.next() < plan.tangle {
+                    // Point it across the board rather than straight out of it.
+                    let other = cells.clone()
+                    other.reverse()
+                    let far = pointed(other, cols, rows, a.leaves).lane.len()
+                    if far > pointed(cells, cols, rows, a.leaves).lane.len() { cells.reverse() }
+                } else if rng.next() < 0.5 {
+                    cells.reverse()
+                }
+                if !try_place(mut a, cells) {
+                    cells.reverse()
+                    let _ = try_place(mut a, cells)
+                }
+            }
+        }
+    }
+    grow_tails(mut a, plan.max_length + 3)
+
+    let total: u64 = 0
+    let covered: u64 = 0
+    for c in 0..size {
+        if a.mask[c] { total += 1 }
+        if a.owner[c] != NONE { covered += 1 }
+    }
+    let open: u64 = 0
+    for arrow in a.arrows {
+        let clear = true
+        for c in arrow.lane { if a.owner[c] != NONE { clear = false } }
+        if clear { open += 1 }
+    }
+    let count = a.arrows.len()
+    Level {
+        number: 0, difficulty: 0, cols, rows,
+        arrows: a.arrows, mask: a.mask, leaves: a.leaves, owner: a.owner,
+        coverage: covered.to_f64() / total.to_f64(),
+        open_share: open.to_f64() / std.num.max(1, count).to_f64(),
+    }
+}
+
+/// Let tails grow into any gaps that are left.
+fn grow_tails(mut a: Attempt, longest: u64) {
+    let grew = true
+    while grew {
+        grew = false
+        for id in 0..a.arrows.len() {
+            if a.arrows[id].cells.len() >= longest { continue }
+            let around = near(a.arrows[id].cells[0], a.cols, a.rows)
+            for i in 0..around.count {
+                let c = around.cells[i]
+                if !is_free(a, c) { continue }
+                a.owner[c] = id
+                if waits_for_itself(a, id) {
+                    a.owner[c] = NONE
+                    continue
+                }
+                let longer: Vec<u64> = [c]
+                for cell in a.arrows[id].cells { longer.push(cell) }
+                a.arrows[id].cells = move longer
+                grew = true
+                break
+            }
+        }
+    }
+}
+
+// --- Finishing touches ---------------------------------------------------------
+
+/// Neighbouring arrows get different colours so they are easy to tell apart.
+fn colour_arrows(mut level: Level, mut rng: Rng) {
+    let used: [u64; 6] = [0, 0, 0, 0, 0, 0]
+    for id in 0..level.arrows.len() {
+        let touching: [u64; 6] = [0, 0, 0, 0, 0, 0]
+        for c in level.arrows[id].cells {
+            let around = near(c, level.cols, level.rows)
+            for i in 0..around.count {
+                let other = level.owner[around.cells[i]]
+                if other == NONE || other >= id { continue }
+                touching[level.arrows[other].colour] += 1
+            }
+        }
+        let best: u64 = 0
+        let best_score = std.f64.INFINITY
+        for k in 0..COLOURS {
+            let score = (touching[k] * 100 + used[k]).to_f64() + rng.next() * 0.9
+            if score < best_score {
+                best_score = score
+                best = k
+            }
+        }
+        level.arrows[id].colour = best
+        used[best] += 1
+    }
+}
+
+/// Share of the leaves that turn at least one arrow.
+fn leaf_use(level: Level) -> f64 {
+    let all: u64 = 0
+    let used: u64 = 0
+    for c in 0..level.leaves.len() {
+        if level.leaves[c] == BARE { continue }
+        all += 1
+        for arrow in level.arrows {
+            if arrow.lane.contains(c) {
+                used += 1
+                break
+            }
+        }
+    }
+    if all == 0 { 0.0 } else { used.to_f64() / all.to_f64() }
+}
+
+/// Where an arrow wears its key, lock or flower: halfway, and never on the head.
+pub fn Arrow.badge_cell(arrow: Arrow) -> u64 { arrow.cells[(arrow.cells.len() - 1) / 2] }
+
+fn Arrow.is_plain(arrow: Arrow) -> bool { arrow.lock == NONE && !arrow.key && arrow.partner == NONE }
+
+/// Everything that has to leave before this arrow can.
+fn waits_for(level: Level, id: u64) -> Vec<bool> {
+    let seen = Vec.filled<bool>(level.arrows.len(), false)
+    let stack: Vec<u64> = [id]
+    while (try stack.pop()).ok() is .Some(next) {
+        for c in level.arrows[next].lane { visit(mut seen, mut stack, level.owner[c]) }
+        visit(mut seen, mut stack, level.arrows[next].lock)
+    }
+    seen
+}
+
+fn visit(mut seen: Vec<bool>, mut stack: Vec<u64>, id: u64) {
+    if id == NONE || seen[id] { return }
+    seen[id] = true
+    stack.push(id)
+}
+
+fn plain_arrows(level: Level) -> Vec<u64> { [id for id in 0..level.arrows.len() if level.arrows[id].is_plain()] }
+
+fn add_key(mut level: Level, wanted: u64, mut rng: Rng) {
+    // The key belongs on an arrow that takes some work to reach.
+    let candidates: Vec<Draw> = []
+    for id in shuffled(plain_arrows(level), mut rng) {
+        let needs: u64 = 0
+        for waits in waits_for(level, id) { if waits { needs += 1 } }
+        candidates.push(Draw { at: -needs.to_f64(), item: id })
+    }
+    if candidates.is_empty() { return }
+    sort_draws(mut candidates)
+    let key = candidates[(candidates.len().to_f64() * 0.25).floor().to_u64()].item
+    let needs = waits_for(level, key)
+    let locked: u64 = 0
+    for id in shuffled(plain_arrows(level), mut rng) {
+        if locked == wanted { break }
+        if id == key || needs[id] { continue }
+        level.arrows[id].lock = key
+        if average_free(level) is .None { level.arrows[id].lock = NONE } else { locked += 1 }
+    }
+    if locked > 0 { level.arrows[key].key = true }
+}
+
+@derive(Copy)
+struct Spot { x: f64, y: f64 }
+
+fn middle(level: Level, id: u64) -> Spot {
+    let c = level.arrows[id].badge_cell()
+    Spot { x: (c % level.cols).to_f64(), y: (c / level.cols).to_f64() }
+}
+
+/// Distance from a spot to the thread between two others.
+fn to_thread(p: Spot, a: Spot, b: Spot) -> f64 {
+    let dx = b.x - a.x
+    let dy = b.y - a.y
+    let t = std.f64.max(0.0, std.f64.min(1.0, ((p.x - a.x) * dx + (p.y - a.y) * dy) / (dx * dx + dy * dy)))
+    std.f64.hypot(p.x - a.x - t * dx, p.y - a.y - t * dy)
+}
+
+@derive(Copy)
+struct Thread { a: Spot, b: Spot }
+
+/// No thread may run past a badge that is not its own.
+fn readable(level: Level, threads: Vec<Thread>, a: u64, b: u64) -> bool {
+    let from = middle(level, a)
+    let to = middle(level, b)
+    for id in 0..level.arrows.len() {
+        if id == a || id == b || level.arrows[id].is_plain() { continue }
+        if to_thread(middle(level, id), from, to) < 1.2 { return false }
+    }
+    for t in threads {
+        if to_thread(from, t.a, t.b) < 1.2 || to_thread(to, t.a, t.b) < 1.2 { return false }
+    }
+    true
+}
+
+fn add_pairs(mut level: Level, wanted: u64, mut rng: Rng) {
+    let threads: Vec<Thread> = []
+    for a in shuffled([id for id in 0..level.arrows.len()], mut rng) {
+        if threads.len() == wanted { return }
+        if !level.arrows[a].is_plain() { continue }
+        let from = middle(level, a)
+        // Close together, so the thread between them is short and easy to follow.
+        let close: Vec<u64> = []
+        for b in 0..level.arrows.len() {
+            if b == a || !level.arrows[b].is_plain() { continue }
+            let to = middle(level, b)
+            let apart = std.f64.hypot(from.x - to.x, from.y - to.y)
+            if apart >= 1.4 && apart <= 4.5 && readable(level, threads, a, b) { close.push(b) }
+        }
+        for b in shuffled(close, mut rng) {
+            level.arrows[a].partner = b
+            level.arrows[b].partner = a
+            if average_free(level) is .Some(_) {
+                level.arrows[b].colour = level.arrows[a].colour
+                threads.push(Thread { a: from, b: middle(level, b) })
+                break
+            }
+            level.arrows[a].partner = NONE
+            level.arrows[b].partner = NONE
+        }
+    }
+}
+
+pub fn create_level(n: u64, difficulty: u64) -> Level {
+    let plan = plan_for(n, difficulty)
+    let rng = Rng.new(n * 104729 + 71 + difficulty * 15485863)
+    let best = attempt(plan, mut rng)
+    let best_score = score(best, plan, difficulty)
+    for _ in 1..8 {
+        let board = attempt(plan, mut rng)
+        let points = score(board, plan, difficulty)
+        if points > best_score {
+            best_score = points
+            best = board
+        }
+    }
+    best.number = n
+    best.difficulty = difficulty
+    colour_arrows(mut best, mut rng)
+    if plan.extras.key { add_key(mut best, plan.locks, mut rng) }
+    if plan.extras.pairs { add_pairs(mut best, plan.pairs, mut rng) }
+    best
+}
+
+fn score(board: Level, plan: Plan, difficulty: u64) -> f64 {
+    if difficulty == 0 { return board.coverage * 3.0 - (board.open_share - plan.openness).abs() }
+    let free = average_free(board) ?? 0.0
+    board.coverage * 3.0 - 4.0 * (free / board.arrows.len().to_f64() - plan.free).abs() + leaf_use(board)
+}

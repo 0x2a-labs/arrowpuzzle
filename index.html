@@ -5,13 +5,15 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Gentle Arrows</title>
   <meta name="description" content="A calm arrow puzzle. No time limits, no lives, no scores.">
-  <meta name="theme-color" content="#dbe7e3">
+  <meta name="theme-color" content="#ece9f1">
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="icons/icon-192.png">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
+  <canvas id="silk" aria-hidden="true"></canvas>
+
   <main id="home" class="screen">
     <div id="garland"></div>
     <div class="home-middle">
@@ -50,7 +52,7 @@
       <button class="round" data-open="settings" data-t-label="settings"><svg viewBox="0 0 24 24"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.6"/><circle cx="8" cy="17" r="2.6"/></svg></button>
     </header>
     <div id="stage">
-      <svg id="board" role="img" data-t-label="board"></svg>
+      <div id="board" role="img" data-t-label="board"></div>
       <button id="whole" hidden data-t="wholeBoard"></button>
       <div id="done" hidden>
         <div id="done-flower"></div>

@@ -15,6 +15,7 @@ const en = {
   resting: 'The garden is resting. See you tomorrow!',
   install: 'Install on this phone',
   howToPlay: 'How to play',
+  cannotDraw: 'This browser cannot draw the game. Updating it may help.',
 
   // Garden
   levels: (first, last) => `Levels ${first} to ${last}`,
@@ -203,6 +204,7 @@ const te = {
   resting: 'తోట విశ్రాంతి తీసుకుంటోంది. రేపు కలుద్దాం!',
   install: 'ఈ ఫోన్‌లో ఇన్‌స్టాల్ చేయండి',
   howToPlay: 'ఎలా ఆడాలి',
+  cannotDraw: 'ఈ బ్రౌజర్ ఆటను చూపించలేకపోతోంది. బ్రౌజర్‌ను అప్‌డేట్ చేసి చూడండి.',
 
   levels: (first, last) => `లెవెల్ ${first} నుండి ${last} వరకు`,
   earlier: 'వెనుకటివి',

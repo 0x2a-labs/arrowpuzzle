@@ -1,0 +1,133 @@
+/// The line an arrow follows: through its own cells, along its lane, and on out
+/// of the board. One cell is 10 units wide.
+namespace arrows
+
+pub const CELL: f64 = 10.0
+
+/// How far beyond the edge the line carries on.
+const BEYOND: f64 = 100.0
+/// Corners are rounded with a small curve, cut into this many straight pieces.
+const CORNER: f64 = 4.0
+const CORNER_PIECES: u64 = 7
+
+@derive(Copy)
+pub struct Point { pub x: f64, pub y: f64 }
+
+/// A point on the line, the way the line runs there, and how far along it is.
+@derive(Copy)
+pub struct Knot { pub x: f64, pub y: f64, pub tx: f64, pub ty: f64, pub s: f64 }
+
+pub struct Track {
+    pub knots: Vec<Knot>
+    /// How much of the line is the arrow itself when it is at rest.
+    pub length: f64
+    /// How far along the arrow its badge sits.
+    pub badge: f64
+}
+
+pub fn centre(c: u64, cols: u64) -> Point {
+    Point { x: ((c % cols).to_f64() + 0.5) * CELL, y: ((c / cols).to_f64() + 0.5) * CELL }
+}
+
+fn towards(p: Point, q: Point) -> Point {
+    let far = std.f64.hypot(q.x - p.x, q.y - p.y)
+    Point { x: (q.x - p.x) / far, y: (q.y - p.y) / far }
+}
+
+/// Carries the line on to `p`, arriving in the direction `t`.
+fn Track.reach(mut track: Track, p: Point, t: Point) {
+    let s: f64 = 0.0
+    if !track.knots.is_empty() {
+        let last = track.knots[track.knots.len() - 1]
+        s = last.s + std.f64.hypot(p.x - last.x, p.y - last.y)
+    }
+    track.knots.push(Knot { x: p.x, y: p.y, tx: t.x, ty: t.y, s })
+}
+
+pub fn track_of(level: Level, id: u64) -> Track {
+    let arrow: view Arrow = level.arrows[id]
+    let points = [centre(c, level.cols) for c in arrow.cells]
+    let head = points.len() - 1
+    // Leaves turn the arrow, so the way out of the board can differ from its own.
+    let out = towards(points[head - 1], points[head])
+    let last = points[head]
+    for c in arrow.lane {
+        let p = centre(c, level.cols)
+        out = towards(last, p)
+        last = p
+        if level.leaves[c] != BARE { points.push(p) }
+    }
+    points.push(Point { x: last.x + out.x * BEYOND, y: last.y + out.y * BEYOND })
+
+    let badge = centre(arrow.badge_cell(), level.cols)
+    let track = Track { knots: [], length: 0.0, badge: 0.0 }
+    track.reach(points[0], towards(points[0], points[1]))
+    for i in 1..points.len() - 1 {
+        let p = points[i]
+        let before = towards(points[i - 1], p)
+        let after = towards(p, points[i + 1])
+        if before.x * after.x + before.y * after.y > 0.99 {
+            track.reach(p, before)
+        } else {
+            track.corner(p, before, after)
+        }
+        if i == head { track.length = track.knots[track.knots.len() - 1].s }
+    }
+    let end = points.len() - 1
+    track.reach(points[end], towards(points[end - 1], points[end]))
+    track.badge = track.closest(badge)
+    track
+}
+
+fn Track.corner(mut track: Track, p: Point, before: Point, after: Point) {
+    let ax = p.x - before.x * CORNER
+    let ay = p.y - before.y * CORNER
+    let bx = p.x + after.x * CORNER
+    let by = p.y + after.y * CORNER
+    for k in 0..=CORNER_PIECES {
+        let t = k.to_f64() / CORNER_PIECES.to_f64()
+        let u = 1.0 - t
+        let x = u * u * ax + 2.0 * u * t * p.x + t * t * bx
+        let y = u * u * ay + 2.0 * u * t * p.y + t * t * by
+        let dx = u * before.x + t * after.x
+        let dy = u * before.y + t * after.y
+        let size = std.f64.hypot(dx, dy)
+        track.reach(Point { x, y }, Point { x: dx / size, y: dy / size })
+    }
+}
+
+/// Where the arrow's own part of the line passes closest to a point.
+fn Track.closest(track: Track, p: Point) -> f64 {
+    let best: f64 = 0.0
+    let nearest = std.f64.INFINITY
+    let s: f64 = 0.0
+    while s <= track.length {
+        let k = track.at(s)
+        let far = std.f64.hypot(k.x - p.x, k.y - p.y)
+        if far < nearest {
+            nearest = far
+            best = s
+        }
+        s += 0.5
+    }
+    best
+}
+
+/// The point `s` along the line.
+pub fn Track.at(track: Track, s: f64) -> Knot {
+    let lo: u64 = 0
+    let hi = track.knots.len() - 1
+    while lo + 1 < hi {
+        let mid = (lo + hi) / 2
+        if track.knots[mid].s <= s { lo = mid } else { hi = mid }
+    }
+    let a = track.knots[lo]
+    let b = track.knots[hi]
+    let span = b.s - a.s
+    let t = if span > 0.0 { (s - a.s) / span } else { 0.0 }
+    let k = std.f64.clamp(t, 0.0, 1.0)
+    let tx = a.tx + (b.tx - a.tx) * k
+    let ty = a.ty + (b.ty - a.ty) * k
+    let size = std.f64.max(0.0001, std.f64.hypot(tx, ty))
+    Knot { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t, tx: tx / size, ty: ty / size, s }
+}

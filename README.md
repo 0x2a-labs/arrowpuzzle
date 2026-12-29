@@ -3,9 +3,13 @@
 A calm arrow puzzle for the browser that installs on a phone like an app.
 Tap an arrow and it slides out the way it points. Clear them all.
 
+The board is written in [Blood](https://github.com/anomalyco/blood), compiled to
+WebAssembly, and drawn with WebGL shaders: glass arrows over flowing silk, coloured
+the way light colours a soap film.
+
 - No timers, lives, stars, scores, leaderboard, ads or accounts
 - Playing time and mistakes appear only after a board is finished, with a kind word either way
-- Four difficulties (Settings): Easy keeps the original boards, the others are bigger and tighter
+- Four difficulties (Settings), each bigger and tighter than the one before
 - Above Easy: mango leaves that turn arrows, a gold key that opens locked arrows, and pairs tied with jasmine
 - Two fingers zoom in on big boards
 - English and Telugu (Settings → Language / భాష)
@@ -38,29 +42,49 @@ The app updates itself, from version 2 on: it fetches the new version when it is
 opened and switches over on the first screen or while it is out of sight.
 **Settings → Check for updates** does it at once and shows the version number.
 
-Version 1 cannot switch by itself. Open the app with internet on, wait about ten
-seconds, swipe it away from the recent apps list, and open it again.
+Version 5 starts a new garden: progress from versions 1 to 4 is not carried over.
 
 Progress is kept on the phone itself. Clearing Chrome's site data erases it.
 
+It needs a browser with WebGL 2, which every current one has.
+
 ## Changing the game
 
-Everything the game says is in `js/words.js`, one list per language.
+```bash
+npm start
+```
 
-There is nothing to build; the files are served as they are.
+Then open <http://localhost:8000>. `arrows.wasm` is in the repository, so this
+works without Blood, and GitHub Pages has nothing to build.
+
+| Where | What |
+| --- | --- |
+| `game/levels.blood`, `rules.blood` | makes the boards, decides what may leave |
+| `game/game.blood`, `track.blood` | taps, hints, zoom, movement |
+| `game/draw.blood`, `scene.blood` | shapes and the order they are drawn in |
+| `game/shaders.blood` | the look: silk, glass, soap-film colours |
+| `game/web.blood` | what JavaScript can call |
+| `js/board.js` | starts the wasm and lends it WebGL |
+| `js/words.js` | everything the game says, one list per language |
+| the rest of `js/` | pages, settings, saving, sound, flowers |
+
+After changing anything in `game/`, build it again. This needs
+[Blood](https://github.com/anomalyco/blood) 0.0.26 or newer, and `wasm-ld`, which comes with Rust or
+`brew install lld`:
 
 ```bash
-python3 -m http.server 8000
+npm run build
 ```
 
 ```bash
 npm test
 ```
 
-The test plays 1000 levels on every difficulty to the end, checks that existing
-boards have not changed, and checks the list of files that phones download.
+The test plays 1000 levels on every difficulty to the end inside `arrows.wasm`,
+checks that boards have not changed, and checks the list of files that phones
+download.
 
 After changing any file, raise `VERSION` in both `sw.js` and `js/main.js`, or
-phones will keep their saved copy. If a change to
-`js/levels.js` alters existing boards, raise `GENERATOR_VERSION` there too,
-and put the new fingerprints in the test.
+phones will keep their saved copy. If a change to `game/levels.blood` alters
+existing boards, change `SAVE_KEY` in `js/main.js` too, and put the new
+fingerprints in the test.

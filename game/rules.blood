@@ -1,0 +1,85 @@
+/// The rules: what stops an arrow, and which arrow is worth a hint.
+namespace arrows
+
+/// What stops an arrow from leaving. `mover` is the arrow that is held up, which
+/// can be the partner of the one asked about.
+@derive(Copy)
+pub struct Block {
+    pub mover: u64
+    pub by: u64
+    pub locked: bool
+    /// Cells between the mover's head and what it runs into.
+    pub distance: u64
+}
+
+/// `present` says which arrows are still on the board.
+fn block_of(level: Level, mover: u64, present: Vec<bool>) -> Option<Block> {
+    let arrow: view Arrow = level.arrows[mover]
+    if arrow.lock != NONE && present[arrow.lock] {
+        return .Some(Block { mover, by: arrow.lock, locked: true, distance: 0 })
+    }
+    for i in 0..arrow.lane.len() {
+        let other = level.owner[arrow.lane[i]]
+        if other != NONE && present[other] {
+            return .Some(Block { mover, by: other, locked: false, distance: i + 1 })
+        }
+    }
+    .None
+}
+
+/// `None` when the arrow can go. Tied arrows go only when both can.
+pub fn what_blocks(level: Level, id: u64, present: Vec<bool>) -> Option<Block> {
+    if block_of(level, id, present) is .Some(b) { return .Some(b) }
+    let partner = level.arrows[id].partner
+    if partner == NONE { .None } else { block_of(level, partner, present) }
+}
+
+/// How many arrows can leave at a typical moment, playing one arrow at a time.
+/// `None` if the board cannot be finished. Because leaving never closes a lane,
+/// one attempt is enough to know.
+pub fn average_free(level: Level) -> Option<f64> {
+    let present = Vec.filled<bool>(level.arrows.len(), true)
+    let left = level.arrows.len()
+    let total: u64 = 0
+    let steps: u64 = 0
+    while left > 0 {
+        let free: Vec<u64> = []
+        for id in 0..present.len() {
+            if present[id] && what_blocks(level, id, present) is .None { free.push(id) }
+        }
+        if free.is_empty() { return .None }
+        total += free.len()
+        let id = free[steps * 7 % free.len()]
+        present[id] = false
+        left -= 1
+        let partner = level.arrows[id].partner
+        if partner != NONE {
+            present[partner] = false
+            left -= 1
+        }
+        steps += 1
+    }
+    .Some(total.to_f64() / steps.to_f64())
+}
+
+/// The free arrow that opens the way for the most others.
+pub fn best_hint(level: Level, present: Vec<bool>) -> Option<u64> {
+    let helps = Vec.filled<u64>(present.len(), 0)
+    let free = Vec.filled<bool>(present.len(), false)
+    for id in 0..present.len() {
+        if !present[id] { continue }
+        match what_blocks(level, id, present) {
+            .Some(b) => helps[b.by] += 1,
+            .None => free[id] = true,
+        }
+    }
+    let best: Option<u64> = .None
+    let most: u64 = 0
+    for id in 0..present.len() {
+        if free[id] && (best is .None || helps[id] > most) {
+            best = .Some(id)
+            most = helps[id]
+        }
+    }
+    best
+}

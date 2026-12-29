@@ -1,0 +1,344 @@
+/// One board being played: taps, hints, zooming, and everything that moves.
+namespace arrows
+
+@derive(Copy)
+pub struct Rect { pub x: f64, pub y: f64, pub w: f64, pub h: f64 }
+
+fn Rect.middle(r: Rect) -> Point { Point { x: r.x + r.w / 2.0, y: r.y + r.h / 2.0 } }
+
+/// An arrow on its way. Times are in milliseconds.
+@derive(Copy)
+struct Move { id: u64, start: f64, takes: f64, reach: f64, leaving: bool }
+
+/// A ring that runs through the film behind the board, in pixels.
+@derive(Copy)
+pub struct Ripple { x: f64, y: f64, start: f64, strength: f64 }
+
+/// A speck of light left behind by an arrow, in board units.
+@derive(Copy)
+struct Mote { x: f64, y: f64, vx: f64, vy: f64, start: f64, takes: f64, size: f64, colour: u64 }
+
+/// What a tap did. JavaScript has the same list in `js/board.js`.
+@derive(Copy, Eq)
+pub enum Outcome { Nothing, Left, LocksOpen, Finished, InTheWay, PartnerInTheWay, Locked, PartnerLocked }
+
+@derive(Copy)
+pub struct Tapped { pub outcome: Outcome, pub takes: f64 = 0.0 }
+
+const LONG_AGO: f64 = -1000000.0
+/// How far a tap may be from an arrow, in cells.
+const REACH: f64 = 0.95
+const ASSISTED_REACH: f64 = 1.6
+const CLOSEST: f64 = 3.0
+const RIPPLES: u64 = 8
+const MOST_MOTES: u64 = 260
+
+pub struct Game {
+    pub level: Level
+    pub present: Vec<bool>
+    pub left: u64
+    pub mistakes: u64
+    tracks: Vec<Track>
+    hinted: Vec<bool>
+    /// How grey each arrow still is: 1 while locked, then fading to 0.
+    grey: Vec<f64>
+    /// When each arrow last stood in another one's way.
+    bumped: Vec<f64>
+    moves: Vec<Move>
+    pub motes: Vec<Mote>
+    pub ripples: Vec<Ripple>
+    next_ripple: u64 = 0
+    luck: Rng
+    pub opened: f64 = LONG_AGO
+    /// Where the board is on the screen, the drawing that shows all of it, and
+    /// the part of that drawing being shown.
+    pub box: Rect
+    whole: Rect
+    shown: Rect
+    pub calm: bool = false
+    pub assist: bool = false
+    /// Something changed, so the shapes have to be made again.
+    pub stale: bool = true
+}
+
+pub fn Game.new() -> Game {
+    let level = create_level(1, 0)
+    let count = level.arrows.len()
+    let whole = whole_of(level)
+    Game {
+        level, present: Vec.filled(count, true), left: count, mistakes: 0,
+        tracks: [], hinted: Vec.filled(count, false), grey: Vec.filled(count, 0.0),
+        bumped: Vec.filled(count, LONG_AGO), moves: [], motes: [],
+        ripples: Vec.filled(RIPPLES, Ripple { x: 0.0, y: 0.0, start: LONG_AGO, strength: 0.0 }),
+        luck: Rng.new(7), box: Rect { x: 0.0, y: 0.0, w: 1.0, h: 1.0 }, whole, shown: whole,
+    }
+}
+
+/// Small boards get extra room around them so their arrows do not look huge.
+fn whole_of(level: Level) -> Rect {
+    let w = level.cols.to_f64() * CELL
+    let h = level.rows.to_f64() * CELL
+    let spare = std.f64.max(2.0, (66.0 - w) / 2.0)
+    Rect { x: -spare, y: -2.0, w: w + spare * 2.0, h: h + 4.0 }
+}
+
+/// Puts a board on the table. `removed` are the arrows that had already left.
+pub fn Game.open(mut g: Game, n: u64, difficulty: u64, removed: [u32], mistakes: u64, now: f64) {
+    g.level = create_level(n, difficulty)
+    let count = g.level.arrows.len()
+    g.present = Vec.filled(count, true)
+    for id in removed { if id.to_u64() < count { g.present[id.to_u64()] = false } }
+    g.left = 0
+    for here in g.present { if here { g.left += 1 } }
+    g.mistakes = mistakes
+    if g.left == 0 {
+        g.present = Vec.filled(count, true)
+        g.left = count
+        g.mistakes = 0
+    }
+    g.tracks = [track_of(g.level, id) for id in 0..count]
+    g.hinted = Vec.filled(count, false)
+    g.grey = [if g.is_locked(id) { 1.0 } else { 0.0 } for id in 0..count]
+    g.bumped = Vec.filled(count, LONG_AGO)
+    g.moves.clear()
+    g.motes.clear()
+    g.opened = now
+    g.whole = whole_of(g.level)
+    g.shown = g.whole
+    g.stale = true
+}
+
+pub fn Game.is_locked(g: Game, id: u64) -> bool {
+    let lock = g.level.arrows[id].lock
+    lock != NONE && g.present[lock]
+}
+
+// --- Between the screen and the board ------------------------------------------
+
+/// Pixels per board unit.
+pub fn Game.scale(g: Game) -> f64 { std.f64.min(g.box.w / g.shown.w, g.box.h / g.shown.h) }
+
+pub fn Game.to_screen(g: Game, p: Point) -> Point {
+    let k = g.scale()
+    let at = g.box.middle()
+    let mid = g.shown.middle()
+    Point { x: at.x + (p.x - mid.x) * k, y: at.y + (p.y - mid.y) * k }
+}
+
+fn Game.to_board(g: Game, p: Point) -> Point {
+    let k = g.scale()
+    let at = g.box.middle()
+    let mid = g.shown.middle()
+    Point { x: mid.x + (p.x - at.x) / k, y: mid.y + (p.y - at.y) / k }
+}
+
+pub fn Game.is_zoomed(g: Game) -> bool { g.shown.w < g.whole.w }
+pub fn Game.show_whole(mut g: Game) { g.shown = g.whole }
+
+/// Keeps a view of size `shown` inside a stretch, or in its middle if it is larger.
+fn within(middle: f64, start: f64, size: f64, shown: f64) -> f64 {
+    if shown >= size { start + size / 2.0 } else { std.f64.clamp(middle, start + shown / 2.0, start + size - shown / 2.0) }
+}
+
+/// Keeps the spot that was under `from` under `to`, `closer` times as large.
+pub fn Game.zoom(mut g: Game, from: Point, to: Point, closer: f64) {
+    let held = g.to_board(from)
+    let w = std.f64.clamp(g.shown.w / closer, g.whole.w / CLOSEST, g.whole.w)
+    if w > g.whole.w * 0.98 {
+        g.show_whole()
+        return
+    }
+    g.shown.w = w
+    g.shown.h = w * g.whole.h / g.whole.w
+    let unit = 1.0 / g.scale()
+    let at = g.box.middle()
+    // Room at the bottom, so the button there never hides the last row.
+    let room = 64.0 * unit
+    let x = within(held.x - (to.x - at.x) * unit, g.whole.x, g.whole.w, g.box.w * unit)
+    let y = within(held.y - (to.y - at.y) * unit, g.whole.y, g.whole.h + room, g.box.h * unit)
+    g.shown.x = x - g.shown.w / 2.0
+    g.shown.y = y - g.shown.h / 2.0
+}
+
+// --- Playing -------------------------------------------------------------------
+
+/// Taps go to the closest arrow, so there is no need to hit the line exactly.
+/// With easier tapping on, a nearby arrow that can leave wins over a blocked one.
+pub fn Game.tap(mut g: Game, at: Point, now: f64) -> Tapped {
+    if g.left == 0 { return Tapped { outcome: .Nothing } }
+    let spot = g.to_board(at)
+    let chosen: Option<u64> = if g.assist { g.closest_arrow(spot, ASSISTED_REACH, true) } else { .None }
+    if chosen is .None { chosen = g.closest_arrow(spot, REACH, false) }
+    if chosen is .Some(id) { g.send(id, now) } else { Tapped { outcome: .Nothing } }
+}
+
+fn Game.closest_arrow(g: Game, spot: Point, reach: f64, only_free: bool) -> Option<u64> {
+    let nearest = CELL * reach
+    let best: Option<u64> = .None
+    for id in 0..g.present.len() {
+        if !g.present[id] { continue }
+        let far = g.distance_to(id, spot)
+        if far >= nearest { continue }
+        if only_free && what_blocks(g.level, id, g.present) is .Some(_) { continue }
+        nearest = far
+        best = .Some(id)
+    }
+    best
+}
+
+fn Game.distance_to(g: Game, id: u64, spot: Point) -> f64 {
+    let cells: view Vec<u64> = g.level.arrows[id].cells
+    let best = std.f64.INFINITY
+    for i in 1..cells.len() {
+        let p = centre(cells[i - 1], g.level.cols)
+        let q = centre(cells[i], g.level.cols)
+        let along = ((spot.x - p.x) * (q.x - p.x) + (spot.y - p.y) * (q.y - p.y)) / (CELL * CELL)
+        let t = std.f64.clamp(along, 0.0, 1.0)
+        best = std.f64.min(best, std.f64.hypot(spot.x - p.x - t * (q.x - p.x), spot.y - p.y - t * (q.y - p.y)))
+    }
+    best
+}
+
+/// Sends an arrow on its way, or shows what is holding it up.
+pub fn Game.send(mut g: Game, id: u64, now: f64) -> Tapped {
+    if id >= g.present.len() || !g.present[id] { return Tapped { outcome: .Nothing } }
+    if what_blocks(g.level, id, g.present) is .Some(b) { return g.bump(id, b, now) }
+    let partner = g.level.arrows[id].partner
+    let takes = g.leave(id, now)
+    if partner != NONE { takes = std.f64.max(takes, g.leave(partner, now)) }
+    if g.left == 0 { return Tapped { outcome: .Finished, takes } }
+    for other in 0..g.present.len() {
+        let lock = g.level.arrows[other].lock
+        if g.present[other] && lock != NONE && (lock == id || lock == partner) {
+            return Tapped { outcome: .LocksOpen, takes }
+        }
+    }
+    Tapped { outcome: .Left, takes }
+}
+
+fn Game.bump(mut g: Game, asked: u64, b: Block, now: f64) -> Tapped {
+    g.mistakes += 1
+    let reach = std.f64.max(2.2, b.distance.to_f64() * CELL - 7.4)
+    let takes = if g.calm { 200.0 } else { 260.0 + reach * 7.0 }
+    g.stop(b.mover)
+    g.moves.push(Move { id: b.mover, start: now, takes, reach, leaving: false })
+    g.bumped[b.by] = now + takes * 0.4
+    let track: view Track = g.tracks[b.mover]
+    let nose = track.at(track.length + reach)
+    g.ripple(Point { x: nose.x, y: nose.y }, now + takes * 0.4, 0.45)
+    let own = b.mover == asked
+    let outcome: Outcome = if b.locked {
+        if own { .Locked } else { .PartnerLocked }
+    } else if own { .InTheWay } else { .PartnerInTheWay }
+    Tapped { outcome, takes }
+}
+
+fn Game.leave(mut g: Game, id: u64, now: f64) -> f64 {
+    g.present[id] = false
+    g.hinted[id] = false
+    g.left -= 1
+    let reach = g.tracks[id].length + (g.level.arrows[id].lane.len() + 5).to_f64() * CELL
+    let takes = if g.calm { 250.0 } else { std.f64.min(1300.0, 380.0 + reach * 5.0) }
+    g.stop(id)
+    g.moves.push(Move { id, start: now, takes, reach, leaving: true })
+    let tail = g.tracks[id].at(0.0)
+    let head = g.tracks[id].at(g.tracks[id].length)
+    g.ripple(Point { x: head.x, y: head.y }, now, 0.8)
+    g.ripple(Point { x: tail.x, y: tail.y }, now + takes * 0.35, 0.5)
+    if !g.calm {
+        let s: f64 = 0.0
+        while s < g.tracks[id].length {
+            g.glint(id, s, now + takes * 0.45 * s / g.tracks[id].length)
+            s += 3.5
+        }
+    }
+    g.stale = true
+    takes
+}
+
+fn Game.stop(mut g: Game, id: u64) { g.moves.retain { m => m.id != id } }
+
+fn Game.ripple(mut g: Game, at: Point, start: f64, strength: f64) {
+    if g.calm { return }
+    let p = g.to_screen(at)
+    g.ripples[g.next_ripple % RIPPLES] = Ripple { x: p.x, y: p.y, start, strength }
+    g.next_ripple += 1
+}
+
+/// The last arrow has gone: rings run out from the middle of the board.
+pub fn Game.celebrate(mut g: Game, now: f64) {
+    let mid = g.whole.middle()
+    for i: u64 in 0..3 { g.ripple(mid, now + i.to_f64() * 260.0, 1.3 - i.to_f64() * 0.3) }
+}
+
+/// One speck of light where the arrow has just been.
+fn Game.glint(mut g: Game, id: u64, s: f64, start: f64) {
+    if g.motes.len() >= MOST_MOTES { return }
+    let k = g.tracks[id].at(s)
+    let side = g.luck.next() * 5.0 - 2.5
+    g.motes.push(Mote {
+        x: k.x - k.ty * side, y: k.y + k.tx * side,
+        vx: k.tx * 5.0 + g.luck.next() * 6.0 - 3.0, vy: k.ty * 5.0 + g.luck.next() * 6.0 - 5.0,
+        start, takes: 700.0 + g.luck.next() * 1300.0, size: 0.5 + g.luck.next() * 1.1,
+        colour: g.level.arrows[id].colour,
+    })
+}
+
+/// Makes an arrow that can leave glow, with its partner. The same one until it goes.
+pub fn Game.hint(mut g: Game) -> Option<u64> {
+    for id in 0..g.present.len() { if g.present[id] && g.hinted[id] { return .Some(id) } }
+    let .Some(id) = best_hint(g.level, g.present) else { return .None }
+    g.hinted[id] = true
+    let partner = g.level.arrows[id].partner
+    if partner != NONE { g.hinted[partner] = true }
+    g.stale = true
+    .Some(id)
+}
+
+// --- Time passing --------------------------------------------------------------
+
+/// The usual way to describe easing: a curve from 0,0 to 1,1 with two handles.
+pub fn bezier(x1: f64, y1: f64, x2: f64, y2: f64, x: f64) -> f64 {
+    let lo: f64 = 0.0
+    let hi: f64 = 1.0
+    for _ in 0..18 {
+        let t = (lo + hi) / 2.0
+        if curve(x1, x2, t) < x { lo = t } else { hi = t }
+    }
+    curve(y1, y2, (lo + hi) / 2.0)
+}
+
+fn curve(a: f64, b: f64, t: f64) -> f64 {
+    let u = 1.0 - t
+    3.0 * u * u * t * a + 3.0 * u * t * t * b + t * t * t
+}
+
+@derive(Copy)
+pub struct Pose { pub at: f64 = 0.0, pub alpha: f64 = 1.0 }
+
+fn Move.pose(m: Move, now: f64) -> Pose {
+    let t = std.f64.clamp((now - m.start) / m.takes, 0.0, 1.0)
+    if m.leaving {
+        let alpha = if t < 0.7 { 1.0 } else { (1.0 - t) / 0.3 }
+        return Pose { at: m.reach * bezier(0.45, 0.0, 0.75, 0.6, t), alpha }
+    }
+    let p = bezier(0.42, 0.0, 0.58, 1.0, t)
+    Pose { at: m.reach * (if p < 0.45 { p / 0.45 } else { (1.0 - p) / 0.55 }) }
+}
+
+/// Moves everything on to `now`. True while something is still moving.
+pub fn Game.advance(mut g: Game, now: f64, passed: f64) -> bool {
+    let busy = !g.moves.is_empty() || !g.motes.is_empty()
+    g.moves.retain { m => now < m.start + m.takes }
+    g.motes.retain { m => now < m.start + m.takes }
+    for id in 0..g.grey.len() {
+        if g.grey[id] > 0.0 && !g.is_locked(id) {
+            g.grey[id] = std.f64.max(0.0, g.grey[id] - passed / 500.0)
+            busy = true
+        }
+        if now < g.bumped[id] + 600.0 { busy = true }
+    }
+    if busy { g.stale = true }
+    for r in g.ripples { if now < r.start + 2600.0 { busy = true } }
+    busy || now < g.opened + 1500.0
+}
