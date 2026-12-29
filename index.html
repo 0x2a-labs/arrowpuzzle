@@ -15,12 +15,15 @@
   <canvas id="silk" aria-hidden="true"></canvas>
 
   <main id="home" class="screen">
+    <div id="drift" aria-hidden="true"></div>
     <div id="garland"></div>
     <div class="home-middle">
-      <div id="home-flower"></div>
+      <div id="home-flower"><div id="home-bloom"></div><div id="flutter" aria-hidden="true"></div></div>
       <h1>Gentle Arrows</h1>
       <p id="home-note"></p>
+      <p id="home-rest" hidden></p>
     </div>
+    <div id="parade" aria-hidden="true" hidden></div>
     <div class="home-actions">
       <button id="play" class="primary"></button>
       <button id="to-garden" class="secondary" data-t="myGarden"></button>
@@ -55,7 +58,7 @@
       <div id="board" role="img" data-t-label="board"></div>
       <button id="whole" hidden data-t="wholeBoard"></button>
       <div id="done" hidden>
-        <div id="done-flower"></div>
+        <div id="done-flower"><div id="done-bloom"></div><div id="done-guests"></div></div>
         <h2 id="done-title"></h2>
         <p id="done-note"></p>
         <p id="done-rest" hidden data-t="restNow"></p>
@@ -70,6 +73,7 @@
       <button id="lanes" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M3 12h2M8 12h2M13 12h2M17 7l5 5-5 5"/></svg><span data-t="paths"></span></button>
       <button id="restart"><svg viewBox="0 0 24 24"><path d="M4 5v5h5M4.6 10A8 8 0 1 1 4 13.5"/></svg><span data-t="startAgain"></span></button>
     </nav>
+    <canvas id="cloud" aria-hidden="true" hidden></canvas>
     <nav class="tools one" id="done-tools" hidden>
       <button id="next" class="primary" data-t="nextLevel"></button>
     </nav>
@@ -106,10 +110,10 @@
         <input id="assist" type="checkbox" role="switch">
       </label>
       <div class="slider">
-        <label for="limit"><span><span data-t="dailyLimit"></span> <output id="limit-value"></output></span></label>
+        <label for="limit"><span><span data-t="timeLimit"></span> <output id="limit-value"></output></span></label>
         <input id="limit" type="range" min="0" step="1" aria-describedby="limit-about">
-        <small id="limit-about" data-t="dailyLimitAbout"></small>
-        <small id="limit-today"></small>
+        <small id="limit-about" data-t="timeLimitAbout"></small>
+        <div class="reset"><small id="limit-played" role="status"></small><button id="limit-reset" data-t="resetNow"></button></div>
       </div>
     </details>
     <div class="update"><span id="update-note" role="status"></span><button id="update" data-t="checkUpdates"></button></div>

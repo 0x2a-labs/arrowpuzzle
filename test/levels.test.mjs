@@ -5,7 +5,8 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
-import { FLOWER_KINDS } from '../js/flowers.js';
+import { FLOWER_KINDS, flowerName } from '../js/flowers.js';
+import { ANIMAL_KINDS, animalName, guests } from '../js/animals.js';
 import { LANGUAGES } from '../js/words.js';
 
 const read = (file) => readFileSync(new URL(`../${file}`, import.meta.url), 'utf8');
@@ -129,7 +130,7 @@ Object.entries(KNOWN).forEach(([mode, known], difficulty) => {
     if (n <= 5) assert.deepEqual(describe(n, difficulty), level, 'same number must give the same board');
   }
   // Half-finished boards on phones depend on this. If it changes on purpose,
-  // change SAVE_KEY in js/main.js and put the new value here.
+  // raise BOARDS in js/main.js and put the new value here.
   assert.equal(boards.digest('hex').slice(0, 16), known, `${mode} boards are not the same as before`);
   console.log(`${mode}: 1000 levels solved. Slowest ${slowest.toFixed(1)} ms, emptiest ${Math.round(worstCoverage * 100)}% filled.`);
 });
@@ -158,6 +159,29 @@ for (const [, file] of read('js/main.js').matchAll(/from '\.\/(.+?)'/g)) assert(
 assert(files.includes('arrows.wasm'), 'arrows.wasm is not in sw.js');
 console.log('Versions match and every file is there.');
 
+// The garden. Every kind turns up, and flowers grown long ago never change.
+const first = (count, name) => Array.from({ length: count }, (_, i) => name(i + 1));
+assert.deepEqual(new Set(first(26, (n) => flowerName(n))), new Set(FLOWER_KINDS));
+assert.deepEqual(new Set(first(36, animalName).filter(Boolean)), new Set(ANIMAL_KINDS));
+assert.equal(
+  first(15, (n) => flowerName(n, true)).join(),
+  'jasmine,marigold,hibiscus,lotus,jasmine,crossandra,marigold,plumeria,ixora,jasmine,chrysanthemum,marigold,rose,butterfly pea,champak',
+);
+// Who comes to a finished board.
+const coming = (n, how) => [...guests(n, how).matchAll(/class="animal (\w+)"/g)].map((m) => m[1]);
+for (let n = 1; n <= 72; n++) {
+  for (const quick of [false, true]) for (const lucky of [false, true]) assert.equal(coming(n, { clean: false, quick, lucky }).length, 0);
+  const alone = coming(n, { clean: true, quick: false });
+  assert.equal(alone.length, 1);
+  if (animalName(n)) assert.equal(alone[0], animalName(n));
+  const quick = coming(n, { clean: true, quick: true });
+  assert.equal(new Set(quick).size, 2);
+  if (animalName(n)) assert(quick.includes(animalName(n)));
+  assert.equal(coming(n, { clean: true, quick: false, lucky: true }).length, 1);
+  assert.equal(coming(n, { clean: true, quick: true, lucky: true }).join(), Array(5).fill('butterfly').join());
+}
+console.log(`${FLOWER_KINDS.length} flowers and ${ANIMAL_KINDS.length} animals.`);
+
 // Words. Every language needs everything English has, in the same form.
 const outline = (value) =>
   value && typeof value === 'object'
@@ -166,6 +190,7 @@ const outline = (value) =>
 for (const [code, list] of Object.entries(LANGUAGES)) {
   assert.deepEqual(outline(list), outline(LANGUAGES.en), `${code}: something is missing or extra`);
   for (const kind of FLOWER_KINDS) assert(list.flowers[kind], `${code}: no name for ${kind}`);
+  for (const kind of ANIMAL_KINDS) assert(list.animals[kind], `${code}: no name for ${kind}`);
   for (const lines of Object.values(list.cheers)) assert.equal(new Set(lines).size, lines.length, `${code}: repeated message`);
   assert.equal(list.difficulties.length, Object.keys(KNOWN).length);
 }

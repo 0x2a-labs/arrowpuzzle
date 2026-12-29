@@ -15,8 +15,11 @@ the way light colours a soap film.
 - English and Telugu (Settings → Language / భాష)
 - Hints and path lines are free and unlimited
 - Optional easier tapping (Settings → Advanced) for small, crowded boards
-- Optional daily limit (Settings → Advanced), off by default: it never interrupts a board, and the garden then rests until 4 in the morning
-- Each finished level grows a South Indian flower: jasmine, marigold, lotus and more
+- Optional time limit (Settings → Advanced), off by default: it never interrupts a board, and the garden then rests for 5 hours. The first screen then counts down to when it opens. **Reset now** in the same place ends the rest at once
+- Each finished level grows a South Indian flower, 21 kinds in all: jasmine, marigold, lotus and more
+- Every third level also brings an animal, 12 kinds in all, from a rabbit to an elephant
+- An animal comes to see a board finished without a mistake; do it in under 30 seconds and two come or, one time in ten, a cloud of butterflies fills the screen
+- The garden moves: flowers sway, and the animals stroll across the first screen (still if the phone is set to reduce motion)
 - Endless levels, and every board can always be finished: no move can get you stuck
 - Soft music and sounds, made by the phone itself, each with its own volume
 - Works without internet, and remembers half-finished boards
@@ -42,7 +45,8 @@ The app updates itself, from version 2 on: it fetches the new version when it is
 opened and switches over on the first screen or while it is out of sight.
 **Settings → Check for updates** does it at once and shows the version number.
 
-Version 5 starts a new garden: progress from versions 1 to 4 is not carried over.
+Version 1 cannot switch by itself. Open the app with internet on, wait about ten
+seconds, swipe it away from the recent apps list, and open it again.
 
 Progress is kept on the phone itself. Clearing Chrome's site data erases it.
 
@@ -66,7 +70,7 @@ works without Blood, and GitHub Pages has nothing to build.
 | `game/web.blood` | what JavaScript can call |
 | `js/board.js` | starts the wasm and lends it WebGL |
 | `js/words.js` | everything the game says, one list per language |
-| the rest of `js/` | pages, settings, saving, sound, flowers |
+| the rest of `js/` | pages, settings, saving, sound, flowers, animals |
 
 After changing anything in `game/`, build it again. This needs
 [Blood](https://github.com/anomalyco/blood) 0.0.26 or newer, and `wasm-ld`, which comes with Rust or
@@ -86,5 +90,5 @@ download.
 
 After changing any file, raise `VERSION` in both `sw.js` and `js/main.js`, or
 phones will keep their saved copy. If a change to `game/levels.blood` alters
-existing boards, change `SAVE_KEY` in `js/main.js` too, and put the new
+existing boards, raise `BOARDS` in `js/main.js` too, and put the new
 fingerprints in the test.

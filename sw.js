@@ -1,7 +1,7 @@
 // Keeps a copy of the whole game on the phone so it opens without internet.
 // Change VERSION whenever any file changes, otherwise phones keep the old copy.
 // js/main.js has the same number, to show in Settings.
-const VERSION = '5';
+const VERSION = '11';
 const PREFIX = 'gentle-arrows-';
 const CACHE = PREFIX + VERSION;
 const FILES = [
@@ -10,6 +10,8 @@ const FILES = [
   'js/main.js',
   'js/board.js',
   'arrows.wasm',
+  'js/animals.js',
+  'js/cloud.js',
   'js/audio.js',
   'js/extras.js',
   'js/flowers.js',

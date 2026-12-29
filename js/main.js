@@ -4,21 +4,28 @@ import { cheerText, nextCheer, playingTime } from './messages.js';
 import { LANGUAGES, setLanguage, words } from './words.js';
 import { card, EXTRAS } from './extras.js';
 import { flowerName, flowerSvg, garlandSvg } from './flowers.js';
+import { animalArt, animalName, animalSvg, guests } from './animals.js';
+import { flyAround, startCloud, stopCloud } from './cloud.js';
 
 // Shown in Settings. Keep it the same as VERSION in sw.js.
-const VERSION = '5';
+const VERSION = '11';
 
 const $ = (id) => document.getElementById(id);
 const TILES = 20;
+const calm = matchMedia('(prefers-reduced-motion: reduce)');
 const darkPhone = matchMedia('(prefers-color-scheme: dark)');
 
 // --- Saved progress ----------------------------------------------------------
 
-const SAVE_KEY = 'gentle-arrows-2';
+const SAVE_KEY = 'gentle-arrows';
+// Raise this if level numbers start to give different boards, so that a
+// half-finished one starts again instead of coming back wrong.
+const BOARDS = 1;
 const save = {
   current: 1,
   finished: [],
-  board: null, // { level, difficulty, removed, elapsed, mistakes } for a half-finished board
+  early: null, // levels finished before version 6, which keep the flowers they grew
+  board: null, // { level, difficulty, version, removed, elapsed, mistakes } for a half-finished board
   difficulty: 1, // 0 Easy, 1 Medium, 2 Hard, 3 Expert
   met: [], // which new pieces have been explained
   cheers: {}, // how many finish messages have been shown
@@ -28,8 +35,8 @@ const save = {
   language: 'en',
   lanes: false,
   assist: false, // easier tapping
-  limit: 0, // minutes of play a day before the garden rests, 0 for no limit
-  today: { day: '', played: 0 }, // milliseconds played on that day
+  limit: 0, // minutes of play before the garden rests, 0 for no limit
+  play: { time: 0, freshAt: 0 }, // milliseconds played, and when that starts again from nothing
 };
 try {
   Object.assign(save, JSON.parse(localStorage.getItem(SAVE_KEY)));
@@ -37,6 +44,8 @@ try {
   // Unreadable save: start fresh rather than fail to open.
 }
 const finished = new Set(save.finished);
+save.early ??= [...finished];
+const early = new Set(save.early);
 
 function store() {
   save.finished = [...finished];
@@ -100,7 +109,7 @@ document.addEventListener('visibilitychange', () => {
   } else {
     sound?.ctx.resume().catch(() => {});
     if (screenName() === 'level') startClock();
-    // It may be a new day.
+    // The garden may have finished resting.
     refreshRest();
     lookForUpdate();
   }
@@ -174,12 +183,54 @@ function goBack() {
   showScreen();
 }
 
+// Levels whose animal has come, newest first, each kind of animal once.
+function visitors() {
+  const kinds = new Map();
+  for (const n of [...finished].sort((a, b) => b - a)) {
+    const kind = animalName(n);
+    if (kind && !kinds.has(kind)) kinds.set(kind, n);
+  }
+  return [...kinds.values()];
+}
+
+let homeScene = '';
+let restTimer = 0;
+
+// Counts down on the first screen while the garden rests, then opens it.
+function countDown() {
+  clearTimeout(restTimer);
+  if (screenName() !== 'home') return;
+  const wait = save.play.freshAt - Date.now();
+  if (wait <= 0) return renderHome();
+  const seconds = Math.ceil(wait / 1000);
+  const two = (n) => String(n).padStart(2, '0');
+  const [h, m, s] = [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60, seconds % 60];
+  $('home-rest').textContent = words.opensIn(h ? `${h}:${two(m)}:${two(s)}` : `${m}:${two(s)}`);
+  // Wake just as the next second begins.
+  restTimer = setTimeout(countDown, wait % 1000 || 1000);
+}
+
 function renderHome() {
   const count = finished.size;
-  $('home-flower').innerHTML = flowerSvg(count ? Math.max(...finished) : 1);
+  const newest = count ? Math.max(...finished) : 1;
+  const animals = visitors();
+  // Drawn again only when something is new, so nothing on the page starts over.
+  const scene = `${newest} ${animals}`;
+  if (scene !== homeScene) {
+    homeScene = scene;
+    $('home-bloom').innerHTML = flowerSvg(newest, early.has(newest));
+    const walking = animals.slice(0, 4);
+    $('parade').innerHTML = walking
+      .map((n, i) => `<div class="walker" style="--i:${i};--of:${walking.length}">${animalSvg(n)}</div>`)
+      .join('');
+    $('parade').hidden = !walking.length;
+  }
   const rests = !mayPlay(save.current);
-  $('home-note').textContent = rests ? words.resting : count ? words.grown(count) : words.welcome;
+  $('home-note').textContent = rests ? words.resting : count ? words.grown(count, animals.length) : words.welcome;
   $('play').hidden = rests;
+  $('home-rest').hidden = !rests;
+  if (rests) countDown();
+  else clearTimeout(restTimer);
   $('play').textContent = count || save.board ? words.carryOn(save.current) : words.play;
 }
 
@@ -196,8 +247,11 @@ function renderGarden(keepPage = false) {
       const tile = document.createElement('button');
       const grown = finished.has(n);
       tile.className = `tile${grown ? ' grown' : ''}${n === save.current ? ' current' : ''}`;
-      tile.innerHTML = (grown ? flowerSvg(n) : '') + `<span>${n}</span>`;
-      tile.setAttribute('aria-label', words.level(n) + (grown ? `, ${words.flowers[flowerName(n)]}` : ''));
+      const animal = grown && animalName(n);
+      tile.style.setProperty('--i', i);
+      tile.innerHTML = (grown ? flowerSvg(n, early.has(n)) : '') + (animal ? animalSvg(n) : '') + `<span>${n}</span>`;
+      const living = grown ? [words.flowers[flowerName(n, early.has(n))], ...(animal ? [words.animals[animal]] : [])] : [];
+      tile.setAttribute('aria-label', [words.level(n), ...living].join(', '));
       tile.onclick = () => {
         sound?.tap();
         if (!mayPlay(n)) return goBack();
@@ -229,30 +283,42 @@ function startClock() {
 
 function stopClock() {
   if (clockStart === null) return;
-  save.today = { day: dayNow(), played: playedToday() };
+  countPlay();
   elapsed += performance.now() - clockStart;
   clockStart = null;
   store();
 }
 
-// --- The daily limit. Off unless someone chooses one. It never shows a countdown
-// and never stops a board: it only keeps the next one for tomorrow. ----------------
+// --- The time limit. Off unless someone chooses one. Nothing about it shows
+// during play and it never stops a board: it only keeps the next one until the garden
+// has rested. ---------------------------------------------------------------------
 
 const LIMITS = [0, 15, 30, 45, 60, 90, 120, 180];
 const MINUTE = 60 * 1000;
 
-// Days begin at four in the morning, so late evenings are not cut in two.
-const dayNow = () => new Date(Date.now() - 4 * 60 * MINUTE).toDateString();
+const REST = 5 * 60 * MINUTE;
 
-function playedToday() {
+function playedSoFar() {
   const running = clockStart === null ? 0 : performance.now() - clockStart;
-  return (save.today.day === dayNow() ? save.today.played : 0) + running;
+  const sinceFresh = Date.now() - save.play.freshAt;
+  return sinceFresh < 0 ? save.play.time + running : Math.min(running, sinceFresh);
 }
 
-const resting = () => save.limit > 0 && playedToday() >= save.limit * MINUTE;
+// The time starts again five hours after the limit was reached, or after a break
+// that long. Finishing a board while the garden rests does not make the rest longer.
+function countPlay() {
+  const time = playedSoFar();
+  const limit = save.limit ? save.limit * MINUTE : Infinity;
+  const wasResting = Date.now() < save.play.freshAt && save.play.time >= limit;
+  const freshAt = wasResting ? save.play.freshAt : Date.now() - Math.max(0, time - limit) + REST;
+  save.play = { time, freshAt };
+}
+
+const resting = () => save.limit > 0 && playedSoFar() >= save.limit * MINUTE;
 
 // A board that was already begun can always be finished.
-const mayPlay = (n) => !resting() || (save.board?.level === n);
+const begunBoard = (n) => (save.board?.level === n && save.board.version === BOARDS ? save.board : null);
+const mayPlay = (n) => !resting() || begunBoard(n) !== null;
 
 function refreshRest() {
   if (screenName() === 'home') renderHome();
@@ -267,6 +333,7 @@ function saveBoard() {
   save.board = {
     level: level.number,
     difficulty: level.difficulty,
+    version: BOARDS,
     removed,
     elapsed: Math.round(elapsed + running),
     mistakes,
@@ -283,14 +350,16 @@ function putAway() {
 function openLevel() {
   const n = save.current;
   // A half-finished board stays the way it was, whatever the setting says now.
-  const begun = save.board?.level === n ? save.board : null;
-  level = { number: n, difficulty: begun?.difficulty ?? save.difficulty };
+  // Boards saved before there was a setting are all Easy.
+  const begun = begunBoard(n);
+  level = { number: n, difficulty: begun ? (begun.difficulty ?? 0) : save.difficulty };
   elapsed = begun?.elapsed ?? 0;
   clockStart = null;
   result = null;
   sound?.setLevel(n);
 
   clearTimeout(cheerTimer);
+  stopCloud($('cloud'));
   $('done').hidden = true;
   $('done-tools').hidden = true;
   $('play-tools').hidden = false;
@@ -333,6 +402,9 @@ function tapBoard(x, y) {
   say(words[what]);
 }
 
+const QUICK = 30; // seconds
+const LUCKY = 0.1; // how often butterflies come to a quick one
+
 function finishLevel(delay) {
   stopClock();
   const n = level.number;
@@ -347,9 +419,19 @@ function finishLevel(delay) {
   restNote();
   board.celebrate();
   cheerTimer = setTimeout(() => {
-    $('done-flower').innerHTML = flowerSvg(n);
+    $('done-bloom').innerHTML = flowerSvg(n, early.has(n));
+    // Counted in whole seconds, as the page shows them.
+    $('done-guests').innerHTML = guests(n, {
+      clean: !board.mistakes,
+      quick: Math.round(elapsed / 1000) < QUICK,
+      lucky: Math.random() < LUCKY,
+    });
     describeResult();
     $('done').hidden = false;
+    if ($('done-guests').querySelector('.swarm')) {
+      flyAround($('done-flower'), !calm.matches);
+      if (!calm.matches) startCloud($('cloud'));
+    }
     $('play-tools').hidden = true;
     $('done-tools').hidden = false;
     $('whole').hidden = true;
@@ -359,7 +441,7 @@ function finishLevel(delay) {
 }
 
 function describeResult() {
-  const flower = words.flowers[flowerName(level.number)];
+  const flower = words.flowers[flowerName(level.number, early.has(level.number))];
   $('done-title').textContent = cheerText(result.cheer);
   $('done-time').textContent = playingTime(elapsed);
   $('done-mistakes').textContent = board.mistakes || words.noMistakes;
@@ -591,14 +673,23 @@ function showLimit() {
   $('limit').value = Math.max(0, LIMITS.indexOf(save.limit));
   $('limit').setAttribute('aria-valuetext', value);
   $('limit-value').textContent = value;
-  const played = Math.floor(playedToday() / MINUTE) * MINUTE;
-  $('limit-today').textContent = played ? words.playedToday(playingTime(played)) : '';
+  const played = Math.floor(playedSoFar() / MINUTE) * MINUTE;
+  $('limit-played').textContent = played ? words.playedSoFar(playingTime(played)) : '';
 }
 $('limit').max = LIMITS.length - 1;
 $('limit').oninput = () => {
   save.limit = LIMITS[$('limit').value];
   store();
   showLimit();
+};
+$('limit-reset').onclick = () => {
+  // Settings can be open over a board, with its clock running.
+  const running = clockStart !== null;
+  stopClock();
+  save.play = { time: 0, freshAt: 0 };
+  store();
+  if (running) startClock();
+  $('limit-played').textContent = words.resetDone;
 };
 
 function applyLanguage() {
@@ -628,7 +719,7 @@ for (const radio of document.querySelectorAll('[name="language"]')) {
 }
 
 darkPhone.addEventListener('change', applyLook);
-matchMedia('(prefers-reduced-motion: reduce)').addEventListener('change', applyLook);
+calm.addEventListener('change', applyLook);
 for (const radio of document.querySelectorAll('[name="theme"]')) {
   radio.checked = radio.value === save.theme;
   radio.onchange = () => {
@@ -700,5 +791,9 @@ $('update').onclick = async () => {
 
 $('garland').innerHTML = garlandSvg();
 applyLook();
+$('flutter').innerHTML = animalArt('butterfly');
+$('drift').innerHTML = ['#fffdf4', '#ffa41c', '#ee93b3', '#ffd23a', '#fffdf4', '#ee6f93', '#ffa41c']
+  .map((fill, i) => `<i style="--i:${i};--x:${(i * 41 + 6) % 97};--fill:${fill}"></i>`)
+  .join('');
 applyLanguage();
 showScreen();
